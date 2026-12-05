@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>智能錯題筆記</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --muted: #6b7280;
+      --fg: #111827;
+      --primary: #10b981; /* emerald */
+      --primary-600: #059669;
+      --info: #3b82f6; /* blue */
+      --warn: #f59e0b; /* amber */
+      --danger: #ef4444; /* red */
+      --border: #e5e7eb;
+    }
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, "Microsoft JhengHei", sans-serif; line-height: 1.6; padding: 20px; color: var(--fg); background: var(--bg); }
+    .container { max-width: 1100px; margin: 0 auto; }
+    h1 { margin: 0 0 10px; }
+    .muted { color: var(--muted); margin-top: 0; }
+    .grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
+    @media (min-width: 900px) { .grid { grid-template-columns: 360px 1fr; } }
+
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .card h3 { margin: 0 0 10px; }
+    label { display: block; font-weight: 600; margin: 10px 0 6px; }
+    select, input[type="text"], input[type="number"], input[type="checkbox"], button { font-size: 14px; }
+    select, input[type="text"], input[type="number"] { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--fg); }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+    .btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 8px; border: 1px solid transparent; background: var(--primary); color: #fff; cursor: pointer; }
+    .btn:hover { background: var(--primary-600); }
+    .btn.secondary { background: var(--info); }
+    .btn.secondary:hover { background: #2563eb; }
+    .btn.ghost { background: #fff; color: var(--fg); border-color: var(--border); }
+    .btn.warn { background: var(--warn); }
+    .btn.danger { background: var(--danger); }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: #f9fafb; font-size: 12px; color: var(--muted); }
+
+    .flex-between { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .small { font-size: 12px; color: var(--muted); }
+    .hr { height: 1px; background: var(--border); margin: 12px 0; }
+
+    .domain-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; margin-top: 6px; }
+    .domain-item { border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: #fff; display: flex; align-items: center; gap: 6px; }
+
+    .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+    .stat { background: #f9fafb; border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+    .stat h4 { margin: 0; font-size: 22px; color: var(--primary-600); }
+    .stat p { margin: 4px 0 0; color: var(--muted); font-weight: 600; }
+
+    .table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+    .table th, .table td { border-bottom: 1px solid var(--border); padding: 10px; text-align: left; }
+    .table th { background: #f8fafc; font-size: 12px; color: var(--muted); }
+
+    .log { background: #0b1220; color: #b5c2ff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; padding: 10px; border-radius: 8px; overflow: auto; max-height: 200px; }
+    .hidden { display: none; }
+    .ok { color: #059669; }
+    .error { color: #b91c1c; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>📚 智能錯題筆記</h1>
+    <p class="muted">從資料庫中整理你的錯題，快速預覽統計並匯出漂亮的 HTML 筆記。</p>
+
+    <div class="grid">
+      <!-- Left: Controls -->
+      <div class="card">
+        <h3>條件選擇</h3>
+        <label for="cert">認證</label>
+        <select id="cert"></select>
+
+        <label for="bank">題庫（可選）</label>
+        <select id="bank">
+          <option value="">（全部題庫）</option>
+        </select>
+        <div class="small">不選題庫則跨題庫整合你的錯題</div>
+
+        <div id="domainBlock" class="hidden">
+          <label>領域（可複選）</label>
+          <div class="row">
+            <button id="selectAllDomains" class="btn ghost" type="button">全選</button>
+            <button id="clearDomains" class="btn ghost" type="button">清除</button>
+          </div>
+          <div id="domains" class="domain-list"></div>
+        </div>
+
+        <div class="hr"></div>
+        <h3>匯出選項</h3>
+        <div class="row">
+          <label class="row" style="gap:6px;">
+            <input type="checkbox" id="includeAI" checked />
+            <span>加入 AI 分析</span>
+          </label>
+        </div>
+        <div class="row">
+          <label class="row" style="gap:6px;">
+            <input type="checkbox" id="batchMode" />
+            <span>批次模式（較快、精簡分析）</span>
+          </label>
+        </div>
+        <div class="row">
+          <label class="row" style="gap:6px;">
+            <input type="checkbox" id="completeProcessing" />
+            <span>完整處理模式（分批整合，適合大量題目）</span>
+          </label>
+        </div>
+
+        <div class="actions">
+          <button id="btnPreview" class="btn" type="button">🔍 預覽統計</button>
+          <button id="btnGenerate" class="btn secondary" type="button">💾 產生 HTML 筆記</button>
+          <a id="downloadLink" class="btn ghost hidden" href="#" download>⬇️ 下載筆記</a>
+        </div>
+        <div id="status" class="small"></div>
+      </div>
+
+      <!-- Right: Preview / Result -->
+      <div class="card">
+        <div class="flex-between">
+          <h3>預覽 / 結果</h3>
+          <span id="hint" class="pill">尚未載入</span>
+        </div>
+        <div id="preview" class="hidden">
+          <div class="stat-grid">
+            <div class="stat">
+              <h4 id="st_total">0</h4>
+              <p>錯題總數</p>
+            </div>
+            <div class="stat">
+              <h4 id="st_total_wrong">0</h4>
+              <p>總錯誤次數</p>
+            </div>
+            <div class="stat">
+              <h4 id="st_avg">0.0</h4>
+              <p>平均錯誤次數/題</p>
+            </div>
+            <div class="stat">
+              <h4 id="st_high">0</h4>
+              <p>高頻錯題（≥3次）</p>
+            </div>
+          </div>
+
+          <h4 style="margin:16px 0 8px;">領域分布</h4>
+          <table class="table" id="domainTable">
+            <thead>
+              <tr><th>領域</th><th>題數</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <div id="result" class="hidden">
+          <div class="hr"></div>
+          <p class="ok" id="resultMsg"></p>
+          <div class="row">
+            <a id="resultDownload" class="btn" href="#" download>⬇️ 下載筆記</a>
+            <a class="btn ghost" href="/" title="回首頁">🏠 回首頁</a>
+            <a class="btn ghost" href="/admin" target="_blank" title="管理後台">⚙️ 管理後台</a>
+          </div>
+        </div>
+
+        <div class="hr"></div>
+        <details>
+          <summary>偵錯輸出</summary>
+          <pre class="log" id="log"></pre>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (sel) => document.querySelector(sel);
+    const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+    const state = {
+      certs: {},
+      domainCount: 0,
+    };
+
+    function log(msg) {
+      const el = $('#log');
+      el.textContent = (el.textContent + (typeof msg === 'string' ? msg : JSON.stringify(msg, null, 2)) + "\n").slice(-8000);
+    }
+
+    function setStatus(text, cls) {
+      const s = $('#status');
+      s.textContent = text || '';
+      s.className = 'small ' + (cls || '');
+    }
+
+    function setHint(text) { $('#hint').textContent = text; }
+
+    async function loadCerts() {
+      try {
+        const res = await fetch('/certs');
+        const data = await res.json();
+        // 將陣列轉為原本期望的物件格式以相容舊邏輯
+        state.certs = {};
+        data.forEach(item => {
+            state.certs[item.id] = item.count;
+        });
+        const certSel = $('#cert');
+        certSel.innerHTML = '<option value="">（請選擇）</option>' + data.map(item => `<option value="${item.id}">${item.id.toUpperCase()}</option>`).join('');
+        setHint('已載入認證');
+      } catch (e) { setHint('載入認證失敗'); log(e); }
+    }
+
+    async function loadBanks(cert) {
+      const bankSel = $('#bank');
+      bankSel.innerHTML = '<option value="">（全部題庫）</option>';
+      if (!cert) return;
+      try {
+        const res = await fetch('/banks?cert=' + encodeURIComponent(cert));
+        const arr = await res.json();
+        bankSel.innerHTML = '<option value="">（全部題庫）</option>' + (arr||[]).map(b => `<option value="${b}">${b}</option>`).join('');
+      } catch (e) { log(e); }
+    }
+
+    function renderDomains(cert) {
+      const block = $('#domainBlock');
+      const wrap = $('#domains');
+      wrap.innerHTML = '';
+      block.classList.add('hidden');
+      if (!cert || !state.certs[cert]) return;
+      const n = Number(state.certs[cert] || 0);
+      state.domainCount = n;
+      if (n <= 0) return;
+      const items = [];
+      for (let i = 1; i <= n; i++) {
+        items.push(`<label class="domain-item"><input type="checkbox" name="dom" value="${i}"> <span>領域 ${i}</span></label>`);
+      }
+      wrap.innerHTML = items.join('');
+      block.classList.remove('hidden');
+    }
+
+    function getSelectedDomains() {
+      return $$('#domains input[name="dom"]:checked').map(x => x.value);
+    }
+
+    $('#selectAllDomains').addEventListener('click', () => {
+      $$('#domains input[name="dom"]').forEach(x => x.checked = true);
+    });
+    $('#clearDomains').addEventListener('click', () => {
+      $$('#domains input[name="dom"]').forEach(x => x.checked = false);
+    });
+
+    $('#cert').addEventListener('change', (e) => {
+      const cert = e.target.value;
+      loadBanks(cert);
+      renderDomains(cert);
+      $('#preview').classList.add('hidden');
+      $('#result').classList.add('hidden');
+      setHint(cert ? ('已選擇 ' + cert.toUpperCase()) : '尚未載入');
+    });
+
+    $('#btnPreview').addEventListener('click', async () => {
+      const cert = $('#cert').value;
+      const bank = $('#bank').value;
+      const domains = getSelectedDomains();
+      if (!cert) { alert('請先選擇認證'); return; }
+
+      try {
+        setStatus('預覽中...', '');
+        const res = await fetch('/wrong_notes_preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cert, bank: bank || null, domains: domains && domains.length ? domains : undefined })
+        });
+        const data = await res.json();
+        log({ previewResponse: data });
+        if (!data.success) {
+          setStatus(data.message || '沒有找到錯題記錄', 'error');
+          $('#preview').classList.add('hidden');
+          return;
+        }
+        const p = data.data || {};
+        $('#st_total').textContent = p.total_questions ?? 0;
+        $('#st_total_wrong').textContent = p.total_wrong_count ?? 0;
+        $('#st_avg').textContent = (p.avg_wrong_per_question ?? 0).toFixed ? (p.avg_wrong_per_question).toFixed(2) : p.avg_wrong_per_question;
+        $('#st_high').textContent = p.high_frequency_questions ?? 0;
+        const tbody = $('#domainTable tbody');
+        const dist = p.domain_distribution || {};
+        tbody.innerHTML = Object.keys(dist).sort((a,b)=>Number(a)-Number(b)).map(d => `<tr><td>領域 ${d}</td><td>${dist[d]}</td></tr>`).join('') || '<tr><td colspan="2" class="small">無資料</td></tr>';
+
+        $('#preview').classList.remove('hidden');
+        $('#result').classList.add('hidden');
+        setHint('預覽完成');
+        setStatus('預覽完成', 'ok');
+      } catch (e) {
+        log(e);
+        setHint('預覽失敗');
+        setStatus('預覽失敗：' + (e && e.message || e), 'error');
+      }
+    });
+
+    $('#btnGenerate').addEventListener('click', async () => {
+      const cert = $('#cert').value;
+      const bank = $('#bank').value;
+      const domains = getSelectedDomains();
+      const include_ai = $('#includeAI').checked;
+      const batch_mode = $('#batchMode').checked;
+      const complete_processing = $('#completeProcessing').checked;
+      if (!cert) { alert('請先選擇認證'); return; }
+
+      try {
+        setStatus('產生中...（時間可能較久，請稍候）', '');
+        const res = await fetch('/generate_wrong_notes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            cert,
+            bank: bank || null,
+            domains: domains && domains.length ? domains : undefined,
+            include_ai,
+            batch_mode,
+            complete_processing,
+            format: 'html'
+          })
+        });
+        const data = await res.json();
+        log({ generateResponse: data });
+        if (!data.success) {
+          setStatus(data.message || '產生失敗', 'error');
+          $('#result').classList.add('hidden');
+          return;
+        }
+        if (data.download_url) {
+          $('#downloadLink').classList.remove('hidden');
+          $('#downloadLink').href = data.download_url;
+          $('#resultDownload').href = data.download_url;
+        }
+        const msg = data.message || '已產生筆記';
+        $('#resultMsg').textContent = msg;
+        $('#result').classList.remove('hidden');
+        $('#preview').classList.remove('hidden');
+        setHint('產生完成');
+        setStatus('產生完成', 'ok');
+      } catch (e) {
+        log(e);
+        setHint('產生失敗');
+        setStatus('產生失敗：' + (e && e.message || e), 'error');
+      }
+    });
+
+    // init
+    loadCerts();
+  </script>
+</body>
+</html>

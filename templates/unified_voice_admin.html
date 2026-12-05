@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>統一語音系統管理</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f8f9fa; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .card { background: white; border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .priority-list { border: 1px solid #ddd; border-radius: 4px; min-height: 200px; padding: 10px; }
+        .priority-item { 
+            background: #f8f9fa; 
+            border: 1px solid #dee2e6; 
+            border-radius: 4px; 
+            padding: 15px; 
+            margin: 5px 0; 
+            cursor: move;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .priority-item.dragging { opacity: 0.5; }
+        .service-card { border: 1px solid #ddd; border-radius: 8px; padding: 15px; margin: 10px 0; }
+        .service-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+        .badge { padding: 4px 8px; border-radius: 4px; font-size: 0.8em; font-weight: bold; }
+        .badge-free { background: #d4edda; color: #155724; }
+        .badge-trial { background: #fff3cd; color: #856404; }
+        .usage-bar { background: #f0f0f0; height: 8px; border-radius: 4px; margin: 5px 0; }
+        .usage-fill { height: 100%; border-radius: 4px; transition: width 0.3s; }
+        .form-group { margin-bottom: 15px; }
+        .form-control { width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 4px; }
+        .btn { padding: 10px 20px; border: none; border-radius: 4px; cursor: pointer; margin-right: 10px; }
+        .btn-primary { background: #007bff; color: white; }
+        .btn-success { background: #28a745; color: white; }
+        .btn-secondary { background: #6c757d; color: white; }
+        .global-settings { background: #e9ecef; padding: 15px; border-radius: 4px; margin-bottom: 20px; }
+        .range-group { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+        .range-group input[type="range"] { flex: 1; }
+        .range-value { min-width: 50px; text-align: center; font-weight: bold; }
+        .status-indicator { width: 12px; height: 12px; border-radius: 50%; display: inline-block; margin-right: 8px; }
+        .status-available { background: #28a745; }
+        .status-disabled { background: #6c757d; }
+        .status-error { background: #dc3545; }
+        .status-quota { background: #ffc107; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="admin-nav" style="background:#333; padding:12px 20px; margin-bottom:25px; border-radius:8px; display:flex; gap:20px; align-items:center; flex-wrap: wrap;">
+            <a href="/" style="color:white; text-decoration:none; font-weight:bold; margin-right:10px;">🏠 回首頁</a>
+            <a href="/admin/ai" style="color:white; text-decoration:none; font-size:14px;">🤖 AI 管理</a>
+            <a href="/admin/voice" style="color:#fff; text-decoration:none; font-size:14px; padding:6px 12px; background:#007bff; border-radius:4px; font-weight:bold;">🎤 語音管理</a>
+            <a href="/admin/exam_simulation" style="color:white; text-decoration:none; font-size:14px;">🎯 考試配置</a>
+            <a href="/admin/feedback" style="color:white; text-decoration:none; font-size:14px;">💬 回饋管理</a>
+        </div>
+
+        <h1>🎤 統一語音系統管理</h1>
+        
+        <!-- 語音服務優先順序 -->
+        <div class="card">
+            <h2>🎯 語音服務使用順序</h2>
+            <p>拖拉調整語音服務的使用優先順序，系統會按順序嘗試可用的服務</p>
+            <div id="priority-list" class="priority-list">
+                <!-- 動態生成的可排序列表 -->
+            </div>
+        </div>
+
+        <!-- 全局語音設定 -->
+        <div class="card">
+            <h2>🎛️ 全局語音設定</h2>
+            <p>這些設定將應用到所有語音服務</p>
+            <div class="global-settings">
+                <div class="range-group">
+                    <label>語音速度:</label>
+                    <input type="range" id="global-rate" min="0.1" max="10" step="0.1" value="1.0">
+                    <span id="rate-display" class="range-value">1.0</span>
+                </div>
+                <div class="range-group">
+                    <label>聲調/音調:</label>
+                    <input type="range" id="global-pitch" min="0" max="2" step="0.1" value="1.0">
+                    <span id="pitch-display" class="range-value">1.0</span>
+                </div>
+                <div class="range-group">
+                    <label>音量:</label>
+                    <input type="range" id="global-volume" min="0" max="1" step="0.1" value="1.0">
+                    <span id="volume-display" class="range-value">1.0</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 語音服務管理 -->
+        <div class="card">
+            <h2>💰 語音服務管理</h2>
+            <div id="services-container">
+                <!-- 動態生成的服務卡片 -->
+            </div>
+        </div>
+
+        <!-- 操作按鈕 -->
+        <div class="card">
+            <h2>⚙️ 系統操作</h2>
+            <div class="form-group">
+                <label>Admin Token:</label>
+                <input type="password" id="admin-token" class="form-control" placeholder="輸入管理員令牌">
+            </div>
+            <button id="save-config" class="btn btn-primary">💾 儲存配置</button>
+            <button id="test-voice" class="btn btn-success">🔊 測試語音</button>
+            <button id="reset-usage" class="btn btn-secondary">🔄 重置使用量</button>
+            <div id="status-message" style="margin-top: 15px;"></div>
+        </div>
+    </div>
+
+    <script>
+        let voiceConfig = null;
+        let draggedElement = null;
+
+        // 載入配置
+        async function loadConfig() {
+            try {
+                const response = await fetch('/unified_voice_config');
+                voiceConfig = await response.json();
+                updateUI();
+            } catch (error) {
+                showMessage('載入配置失敗: ' + error.message, 'error');
+            }
+        }
+
+        // 更新UI
+        function updateUI() {
+            if (!voiceConfig) return;
+            
+            updatePriorityList();
+            updateGlobalSettings();
+            updateServicesContainer();
+        }
+
+        // 更新優先順序列表
+        function updatePriorityList() {
+            const container = document.getElementById('priority-list');
+            container.innerHTML = '';
+            
+            voiceConfig.voice_priority.forEach((serviceId, index) => {
+                const service = voiceConfig.services[serviceId];
+                if (!service) return;
+                
+                const item = document.createElement('div');
+                item.className = 'priority-item';
+                item.draggable = true;
+                item.dataset.serviceId = serviceId;
+                
+                const status = getServiceStatus(service);
+                item.innerHTML = `
+                    <div>
+                        <span class="status-indicator status-${status.class}"></span>
+                        <strong>${service.name}</strong>
+                        <span class="badge badge-${service.cost === '免費' ? 'free' : 'trial'}">${service.cost}</span>
+                    </div>
+                    <div>
+                        <span style="color: #6c757d;">優先級: ${index + 1}</span>
+                    </div>
+                `;
+                
+                // 拖拉事件
+                item.addEventListener('dragstart', handleDragStart);
+                item.addEventListener('dragover', handleDragOver);
+                item.addEventListener('drop', handleDrop);
+                item.addEventListener('dragend', handleDragEnd);
+                
+                container.appendChild(item);
+            });
+        }
+
+        // 更新全局設定
+        function updateGlobalSettings() {
+            const settings = voiceConfig.global_settings;
+            
+            document.getElementById('global-rate').value = settings.rate;
+            document.getElementById('global-pitch').value = settings.pitch;
+            document.getElementById('global-volume').value = settings.volume;
+            
+            document.getElementById('rate-display').textContent = settings.rate;
+            document.getElementById('pitch-display').textContent = settings.pitch;
+            document.getElementById('volume-display').textContent = settings.volume;
+        }
+
+        // 更新服務容器
+        function updateServicesContainer() {
+            const container = document.getElementById('services-container');
+            container.innerHTML = '';
+            
+            Object.entries(voiceConfig.services).forEach(([serviceId, service]) => {
+                const card = createServiceCard(serviceId, service);
+                container.appendChild(card);
+            });
+        }
+
+        // 創建服務卡片
+        function createServiceCard(serviceId, service) {
+            const card = document.createElement('div');
+            card.className = 'service-card';
+            card.dataset.serviceId = serviceId;
+            
+            const status = getServiceStatus(service);
+            const usageInfo = getUsageInfo(service);
+            
+            card.innerHTML = `
+                <div class="service-header">
+                    <h4>
+                        <span class="status-indicator status-${status.class}"></span>
+                        ${service.name}
+                    </h4>
+                    <span class="badge badge-${service.cost === '免費' ? 'free' : 'trial'}">${service.cost}</span>
+                </div>
+                <p style="color: #6c757d; margin-bottom: 15px;">${service.description}</p>
+                
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="${serviceId}-enabled" ${service.enabled ? 'checked' : ''}> 
+                        啟用服務
+                    </label>
+                </div>
+                
+                ${service.type !== 'browser' ? `
+                    ${service.api_key !== undefined ? `
+                        <div class="form-group">
+                            <label>API金鑰:</label>
+                            <input type="password" id="${serviceId}-api-key" class="form-control" 
+                                   value="${service.api_key || ''}" placeholder="輸入API金鑰">
+                        </div>
+                    ` : ''}
+                    
+                    ${service.region !== undefined ? `
+                        <div class="form-group">
+                            <label>區域:</label>
+                            <input type="text" id="${serviceId}-region" class="form-control" 
+                                   value="${service.region || ''}" placeholder="例如: eastus">
+                        </div>
+                    ` : ''}
+                ` : ''}
+                
+                <div class="form-group">
+                    <label>中文語音:</label>
+                    <select id="${serviceId}-voice-zh" class="form-control">
+                        <option value="">載入中...</option>
+                    </select>
+                    ${serviceId === 'browser_tts' ? '<button type="button" class="btn btn-secondary" onclick="refreshBrowserVoices(\'' + serviceId + '\')">🔄 重新載入語音</button>' : ''}
+                </div>
+                
+                <div class="form-group">
+                    <label>英文語音:</label>
+                    <select id="${serviceId}-voice-en" class="form-control">
+                        <option value="">載入中...</option>
+                    </select>
+                </div>
+                
+                ${usageInfo ? `
+                    <div style="margin-top: 15px;">
+                        <small>${usageInfo.text}</small>
+                        <div class="usage-bar">
+                            <div class="usage-fill" style="background: ${usageInfo.color}; width: ${usageInfo.percentage}%;"></div>
+                        </div>
+                    </div>
+                ` : ''}
+                
+                <div style="margin-top: 15px;">
+                    <button class="btn btn-success" onclick="testService('${serviceId}')">🔊 測試此服務</button>
+                </div>
+            `;
+            
+            // 創建卡片後立即載入語音選項
+            setTimeout(() => {
+                loadVoiceOptions(serviceId, service);
+            }, 100);
+            
+            return card;
+        }
+
+        // 獲取服務狀態
+        function getServiceStatus(service) {
+            if (!service.enabled) {
+                return { class: 'disabled', text: '已停用' };
+            }
+            
+            if (service.type !== 'browser' && service.api_key !== undefined && !service.api_key) {
+                return { class: 'error', text: '缺少API金鑰' };
+            }
+            
+            if (isQuotaExceeded(service)) {
+                return { class: 'quota', text: '額度已用完' };
+            }
+            
+            return { class: 'available', text: '可用' };
+        }
+
+        // 獲取使用量信息
+        function getUsageInfo(service) {
+            if (service.type === 'browser') return null;
+            
+            if (service.type === 'free') {
+                const used = service.used_today || 0;
+                const limit = service.daily_limit || 0;
+                const percentage = limit > 0 ? (used / limit) * 100 : 0;
+                return {
+                    text: `今日已使用: ${used.toLocaleString()} / ${limit.toLocaleString()}`,
+                    percentage: percentage,
+                    color: percentage > 80 ? '#dc3545' : '#007bff'
+                };
+            } else if (service.type === 'free_trial') {
+                const used = service.used_this_month || 0;
+                const limit = service.monthly_limit || 0;
+                const percentage = limit > 0 ? (used / limit) * 100 : 0;
+                return {
+                    text: `本月已使用: ${used.toLocaleString()} / ${limit.toLocaleString()}`,
+                    percentage: percentage,
+                    color: percentage > 80 ? '#dc3545' : '#28a745'
+                };
+            }
+            
+            return null;
+        }
+
+        // 檢查額度是否超限
+        function isQuotaExceeded(service) {
+            if (service.type === 'free') {
+                return (service.used_today || 0) >= (service.daily_limit || 0);
+            } else if (service.type === 'free_trial') {
+                return (service.used_this_month || 0) >= (service.monthly_limit || 0);
+            }
+            return false;
+        }
+
+        // 載入語音選項
+        function loadVoiceOptions(serviceId, service) {
+            const zhSelect = document.getElementById(`${serviceId}-voice-zh`);
+            const enSelect = document.getElementById(`${serviceId}-voice-en`);
+            
+            if (!zhSelect || !enSelect) return;
+            
+            if (serviceId === 'browser_tts') {
+                loadBrowserVoices(serviceId, service);
+            } else {
+                loadTTSVoices(serviceId, service);
+            }
+        }
+        
+        // 載入瀏覽器語音
+        function loadBrowserVoices(serviceId, service) {
+            const zhSelect = document.getElementById(`${serviceId}-voice-zh`);
+            const enSelect = document.getElementById(`${serviceId}-voice-en`);
+            
+            function populateVoices() {
+                const voices = speechSynthesis.getVoices();
+                console.log('載入到的語音數量:', voices.length);
+                
+                if (voices.length === 0) {
+                    zhSelect.innerHTML = '<option value="">無可用語音</option>';
+                    enSelect.innerHTML = '<option value="">無可用語音</option>';
+                    return;
+                }
+                
+                // 清空現有選項
+                zhSelect.innerHTML = '<option value="">請選擇中文語音</option>';
+                enSelect.innerHTML = '<option value="">請選擇英文語音</option>';
+                
+                // 分類語音
+                const zhVoices = [];
+                const enVoices = [];
+                
+                voices.forEach(voice => {
+                    const option = `<option value="${voice.name}">${voice.name} (${voice.lang})</option>`;
+                    
+                    if (voice.lang.startsWith('zh') || voice.lang.includes('Chinese') || voice.lang.includes('Taiwan') || voice.lang.includes('China')) {
+                        zhVoices.push({ name: voice.name, option: option });
+                    } else if (voice.lang.startsWith('en') || voice.lang.includes('English')) {
+                        enVoices.push({ name: voice.name, option: option });
+                    }
+                });
+                
+                // 添加中文語音選項
+                zhVoices.forEach(voice => {
+                    zhSelect.innerHTML += voice.option;
+                });
+                
+                // 添加英文語音選項
+                enVoices.forEach(voice => {
+                    enSelect.innerHTML += voice.option;
+                });
+                
+                // 設定當前選中的語音
+                if (service.voices.zh) {
+                    zhSelect.value = service.voices.zh;
+                }
+                if (service.voices.en) {
+                    enSelect.value = service.voices.en;
+                }
+                
+                console.log(`瀏覽器語音載入完成: 中文 ${zhVoices.length} 個, 英文 ${enVoices.length} 個`);
+            }
+            
+            // 立即嘗試載入
+            populateVoices();
+            
+            // 如果語音還沒載入，監聽語音變化事件
+            if (speechSynthesis.getVoices().length === 0) {
+                speechSynthesis.onvoiceschanged = populateVoices;
+                
+                // 設定超時重試
+                let retryCount = 0;
+                const retryInterval = setInterval(() => {
+                    if (speechSynthesis.getVoices().length > 0 || retryCount > 20) {
+                        clearInterval(retryInterval);
+                        if (speechSynthesis.getVoices().length > 0) {
+                            populateVoices();
+                        }
+                    }
+                    retryCount++;
+                }, 200);
+            }
+        }
+        
+        // 載入TTS服務語音
+        function loadTTSVoices(serviceId, service) {
+            const zhSelect = document.getElementById(`${serviceId}-voice-zh`);
+            const enSelect = document.getElementById(`${serviceId}-voice-en`);
+            
+            // 這裡可以根據不同服務提供不同的語音選項
+            const voiceOptions = {
+                'google_tts': {
+                    'zh': [
+                        { value: 'cmn-TW-Standard-A', text: 'cmn-TW-Standard-A (女聲，台灣中文)' },
+                        { value: 'cmn-TW-Standard-B', text: 'cmn-TW-Standard-B (男聲，台灣中文)' },
+                        { value: 'cmn-TW-Standard-C', text: 'cmn-TW-Standard-C (男聲，台灣中文)' },
+                        { value: 'cmn-CN-Standard-A', text: 'cmn-CN-Standard-A (女聲，大陸中文)' },
+                        { value: 'cmn-CN-Standard-B', text: 'cmn-CN-Standard-B (男聲，大陸中文)' },
+                        { value: 'cmn-CN-Standard-C', text: 'cmn-CN-Standard-C (男聲，大陸中文)' },
+                        { value: 'cmn-CN-Standard-D', text: 'cmn-CN-Standard-D (女聲，大陸中文)' }
+                    ],
+                    'en': [
+                        { value: 'en-US-Standard-A', text: 'en-US-Standard-A (男聲，美式英文)' },
+                        { value: 'en-US-Standard-B', text: 'en-US-Standard-B (男聲，美式英文)' },
+                        { value: 'en-US-Standard-C', text: 'en-US-Standard-C (女聲，美式英文)' },
+                        { value: 'en-US-Standard-D', text: 'en-US-Standard-D (男聲，美式英文)' },
+                        { value: 'en-US-Standard-E', text: 'en-US-Standard-E (女聲，美式英文)' }
+                    ]
+                },
+                'edge_tts': {
+                    'zh': [
+                        { value: 'zh-TW-HsiaoChenNeural', text: 'zh-TW-HsiaoChenNeural (台灣中文)' },
+                        { value: 'zh-TW-YunJheNeural', text: 'zh-TW-YunJheNeural (台灣中文)' },
+                        { value: 'zh-CN-XiaoxiaoNeural', text: 'zh-CN-XiaoxiaoNeural (大陸中文)' }
+                    ],
+                    'en': [
+                        { value: 'en-US-AriaNeural', text: 'en-US-AriaNeural (美式英文)' },
+                        { value: 'en-US-JennyNeural', text: 'en-US-JennyNeural (美式英文)' },
+                        { value: 'en-US-GuyNeural', text: 'en-US-GuyNeural (美式英文)' }
+                    ]
+                },
+                'azure_tts': {
+                    'zh': [
+                        { value: 'zh-TW-HsiaoChenNeural', text: 'zh-TW-HsiaoChenNeural (台灣中文)' },
+                        { value: 'zh-CN-XiaoxiaoNeural', text: 'zh-CN-XiaoxiaoNeural (大陸中文)' }
+                    ],
+                    'en': [
+                        { value: 'en-US-AriaNeural', text: 'en-US-AriaNeural (美式英文)' },
+                        { value: 'en-US-JennyNeural', text: 'en-US-JennyNeural (美式英文)' }
+                    ]
+                },
+                'elevenlabs_tts': {
+                    'zh': [
+                        { value: 'pNInz6obpgDQGcFmaJgB', text: 'Adam (中文)' }
+                    ],
+                    'en': [
+                        { value: '21m00Tcm4TlvDq8ikWAM', text: 'Rachel (英文)' },
+                        { value: 'AZnzlk1XvdvUeBnXmlld', text: 'Domi (英文)' }
+                    ]
+                }
+            };
+            
+            const zhOptions = voiceOptions[serviceId]?.zh || [];
+            const enOptions = voiceOptions[serviceId]?.en || [];
+            
+            // 填充中文語音選項
+            zhSelect.innerHTML = '<option value="">請選擇中文語音</option>';
+            zhOptions.forEach(option => {
+                const selected = option.value === service.voices.zh ? 'selected' : '';
+                zhSelect.innerHTML += `<option value="${option.value}" ${selected}>${option.text}</option>`;
+            });
+            
+            // 填充英文語音選項
+            enSelect.innerHTML = '<option value="">請選擇英文語音</option>';
+            enOptions.forEach(option => {
+                const selected = option.value === service.voices.en ? 'selected' : '';
+                enSelect.innerHTML += `<option value="${option.value}" ${selected}>${option.text}</option>`;
+            });
+        }
+        
+        // 重新載入瀏覽器語音
+        function refreshBrowserVoices(serviceId) {
+            const service = voiceConfig.services[serviceId];
+            if (service) {
+                loadBrowserVoices(serviceId, service);
+                showMessage('瀏覽器語音已重新載入', 'success');
+            }
+        }
+        
+        // 初始化語音API
+        function initializeSpeechAPI() {
+            if (!speechSynthesis) {
+                console.warn('瀏覽器不支援語音合成API');
+                return;
+            }
+            
+            // 觸發語音載入
+            speechSynthesis.getVoices();
+            
+            // 監聽語音變化事件
+            speechSynthesis.onvoiceschanged = () => {
+                const voices = speechSynthesis.getVoices();
+                console.log('語音系統已更新，可用語音數量:', voices.length);
+                
+                // 如果有瀏覽器語音服務，重新載入其語音選項
+                if (voiceConfig && voiceConfig.services && voiceConfig.services.browser_tts) {
+                    setTimeout(() => {
+                        loadBrowserVoices('browser_tts', voiceConfig.services.browser_tts);
+                    }, 100);
+                }
+            };
+            
+            // 定期檢查語音是否已載入
+            let checkCount = 0;
+            const checkInterval = setInterval(() => {
+                const voices = speechSynthesis.getVoices();
+                checkCount++;
+                
+                if (voices.length > 0) {
+                    console.log('語音API初始化完成，可用語音:', voices.length);
+                    clearInterval(checkInterval);
+                } else if (checkCount > 50) {
+                    console.warn('語音API初始化超時，可能無可用語音');
+                    clearInterval(checkInterval);
+                }
+            }, 100);
+        }
+
+        // 拖拉事件處理
+        function handleDragStart(e) {
+            draggedElement = e.target;
+            e.target.classList.add('dragging');
+        }
+
+        function handleDragOver(e) {
+            e.preventDefault();
+        }
+
+        function handleDrop(e) {
+            e.preventDefault();
+            if (draggedElement !== e.target) {
+                const draggedId = draggedElement.dataset.serviceId;
+                const targetId = e.target.closest('.priority-item').dataset.serviceId;
+                
+                const draggedIndex = voiceConfig.voice_priority.indexOf(draggedId);
+                const targetIndex = voiceConfig.voice_priority.indexOf(targetId);
+                
+                // 交換位置
+                voiceConfig.voice_priority[draggedIndex] = targetId;
+                voiceConfig.voice_priority[targetIndex] = draggedId;
+                
+                updatePriorityList();
+            }
+        }
+
+        function handleDragEnd(e) {
+            e.target.classList.remove('dragging');
+            draggedElement = null;
+        }
+
+        // 測試服務
+        async function testService(serviceId) {
+            const testText = serviceId === 'browser_tts' ? 
+                '這是瀏覽器語音測試' : 
+                '這是TTS服務測試，This is a TTS service test.';
+            
+            try {
+                if (serviceId === 'browser_tts') {
+                    // 使用瀏覽器語音測試
+                    const utterance = new SpeechSynthesisUtterance(testText);
+                    speechSynthesis.speak(utterance);
+                    showMessage(`瀏覽器語音測試完成`, 'success');
+                } else {
+                    // 使用TTS服務測試
+                    const response = await fetch('/tts_synthesize', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            text: testText,
+                            lang: 'zh',
+                            service: serviceId
+                        })
+                    });
+                    
+                    const result = await response.json();
+                    if (result.success && result.audio) {
+                        const audio = new Audio('data:audio/mp3;base64,' + result.audio);
+                        await audio.play();
+                        showMessage(`${voiceConfig.services[serviceId].name} 測試成功`, 'success');
+                    } else {
+                        showMessage(`測試失敗: ${result.error || '未知錯誤'}`, 'error');
+                    }
+                }
+            } catch (error) {
+                showMessage(`測試失敗: ${error.message}`, 'error');
+            }
+        }
+
+        // 儲存配置
+        async function saveConfig() {
+            const token = document.getElementById('admin-token').value.trim();
+            if (!token) {
+                showMessage('請輸入Admin Token', 'error');
+                return;
+            }
+            
+            // 更新全局設定
+            voiceConfig.global_settings.rate = parseFloat(document.getElementById('global-rate').value);
+            voiceConfig.global_settings.pitch = parseFloat(document.getElementById('global-pitch').value);
+            voiceConfig.global_settings.volume = parseFloat(document.getElementById('global-volume').value);
+            
+            // 更新服務設定
+            Object.keys(voiceConfig.services).forEach(serviceId => {
+                const service = voiceConfig.services[serviceId];
+                
+                const enabledEl = document.getElementById(`${serviceId}-enabled`);
+                if (enabledEl) service.enabled = enabledEl.checked;
+                
+                const apiKeyEl = document.getElementById(`${serviceId}-api-key`);
+                if (apiKeyEl) service.api_key = apiKeyEl.value.trim();
+                
+                const regionEl = document.getElementById(`${serviceId}-region`);
+                if (regionEl) service.region = regionEl.value.trim();
+                
+                const voiceZhEl = document.getElementById(`${serviceId}-voice-zh`);
+                if (voiceZhEl) service.voices.zh = voiceZhEl.value;
+                
+                const voiceEnEl = document.getElementById(`${serviceId}-voice-en`);
+                if (voiceEnEl) service.voices.en = voiceEnEl.value;
+            });
+            
+            try {
+                const response = await fetch(`/unified_voice_config?token=${encodeURIComponent(token)}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(voiceConfig)
+                });
+                
+                const result = await response.json();
+                if (result.status === 'success') {
+                    showMessage('配置儲存成功！', 'success');
+                    await loadConfig(); // 重新載入配置
+                } else {
+                    showMessage(`儲存失敗: ${result.error || '未知錯誤'}`, 'error');
+                }
+            } catch (error) {
+                showMessage(`儲存失敗: ${error.message}`, 'error');
+            }
+        }
+
+        // 顯示訊息
+        function showMessage(message, type) {
+            const statusEl = document.getElementById('status-message');
+            statusEl.innerHTML = `<div style="padding: 10px; border-radius: 4px; background: ${
+                type === 'success' ? '#d4edda' : '#f8d7da'
+            }; color: ${
+                type === 'success' ? '#155724' : '#721c24'
+            };">${message}</div>`;
+            
+            setTimeout(() => {
+                statusEl.innerHTML = '';
+            }, 5000);
+        }
+
+        // 事件監聽器
+        document.addEventListener('DOMContentLoaded', () => {
+            loadConfig();
+            
+            // 全局設定滑桿事件
+            document.getElementById('global-rate').addEventListener('input', (e) => {
+                document.getElementById('rate-display').textContent = e.target.value;
+            });
+            
+            document.getElementById('global-pitch').addEventListener('input', (e) => {
+                document.getElementById('pitch-display').textContent = e.target.value;
+            });
+            
+            document.getElementById('global-volume').addEventListener('input', (e) => {
+                document.getElementById('volume-display').textContent = e.target.value;
+            });
+            
+            // 按鈕事件
+            document.getElementById('save-config').addEventListener('click', saveConfig);
+            
+            document.getElementById('reset-usage').addEventListener('click', async () => {
+                const token = document.getElementById('admin-token').value.trim();
+                if (!token) {
+                    showMessage('請輸入Admin Token', 'error');
+                    return;
+                }
+                
+                if (!confirm('確定要重置所有語音服務的使用量統計嗎？此操作無法復原。')) {
+                    return;
+                }
+                
+                try {
+                    // 重置所有服務的使用量
+                    Object.keys(voiceConfig.services).forEach(serviceId => {
+                        const service = voiceConfig.services[serviceId];
+                        if (service.type === 'free') {
+                            service.used_today = 0;
+                            service.last_reset = new Date().toISOString().split('T')[0];
+                        } else if (service.type === 'free_trial') {
+                            service.used_this_month = 0;
+                            service.last_reset = new Date().toISOString().substring(0, 7);
+                        }
+                    });
+                    
+                    // 儲存配置
+                    const response = await fetch(`/unified_voice_config?token=${encodeURIComponent(token)}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(voiceConfig)
+                    });
+                    
+                    const result = await response.json();
+                    if (result.status === 'success') {
+                        showMessage('使用量統計已重置！', 'success');
+                        await loadConfig(); // 重新載入配置以更新UI
+                    } else {
+                        showMessage(`重置失敗: ${result.error || '未知錯誤'}`, 'error');
+                    }
+                } catch (error) {
+                    showMessage(`重置失敗: ${error.message}`, 'error');
+                }
+            });
+            
+            document.getElementById('test-voice').addEventListener('click', async () => {
+                const testText = '這是統一語音系統測試，This is unified voice system test.';
+                
+                try {
+                    const response = await fetch('/tts_synthesize', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            text: testText,
+                            lang: 'zh'
+                        })
+                    });
+                    
+                    const result = await response.json();
+                    if (result.success && result.audio) {
+                        const audio = new Audio('data:audio/mp3;base64,' + result.audio);
+                        await audio.play();
+                        showMessage(`語音測試成功，使用服務: ${result.service_name}`, 'success');
+                    } else if (result.use_browser) {
+                        const utterance = new SpeechSynthesisUtterance(testText);
+                        speechSynthesis.speak(utterance);
+                        showMessage('使用瀏覽器內建語音測試成功', 'success');
+                    } else {
+                        showMessage(`測試失敗: ${result.error || '未知錯誤'}`, 'error');
+                    }
+                } catch (error) {
+                    showMessage(`測試失敗: ${error.message}`, 'error');
+                }
+            });
+            
+            // 初始化語音API
+            initializeSpeechAPI();
+        });
+    </script>
+</body>
+</html>

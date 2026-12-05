@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>修改題目 - 資訊安全認證練習測驗系統</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f3f4f6; margin: 0; padding: 20px; }
+        .container { max-width: 800px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        h1 { color: #1f2937; margin-bottom: 20px; border-bottom: 2px solid #6366f1; padding-bottom: 10px; }
+        .info-bar { background: #eef2ff; padding: 10px 15px; border-radius: 6px; margin-bottom: 20px; color: #4338ca; font-weight: 600; display: flex; justify-content: space-between; }
+        .form-group { margin-bottom: 20px; }
+        label { display: block; font-weight: 600; margin-bottom: 8px; color: #374151; }
+        input[type="text"], input[type="number"], textarea, select {
+            width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; box-sizing: border-box; font-size: 14px;
+        }
+        textarea { resize: vertical; min-height: 100px; }
+        .options-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        .actions { margin-top: 30px; display: flex; gap: 15px; }
+        .btn { padding: 12px 24px; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; transition: all 0.2s; }
+        .btn-save { background: #6366f1; color: white; flex: 2; }
+        .btn-save:hover { background: #4f46e5; }
+        .btn-cancel { background: #9ca3af; color: white; flex: 1; text-decoration: none; text-align: center; line-height: 1.5; }
+        .btn-cancel:hover { background: #6b7280; }
+        .loading { text-align: center; padding: 50px; color: #6b7280; }
+        .error-msg { color: #ef4444; background: #fee2e2; padding: 15px; border-radius: 6px; margin-bottom: 20px; display: none; }
+        .success-msg { color: #10b981; background: #d1fae5; padding: 15px; border-radius: 6px; margin-bottom: 20px; display: none; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>📝 修改題目內容</h1>
+    
+    <div id="error" class="error-msg"></div>
+    <div id="success" class="success-msg"></div>
+
+    <div id="loading" class="loading">正在載入題目資料...</div>
+
+    <div id="editor" style="display: none;">
+        <div class="info-bar">
+            <span id="display-bank">題庫: -</span>
+            <span id="display-qid">題號: -</span>
+        </div>
+
+        <div class="form-group">
+            <label>題目內容:</label>
+            <textarea id="question-text"></textarea>
+        </div>
+
+        <div id="options-container">
+            <label>選項內容:</label>
+            <div class="options-grid">
+                <div class="form-group">
+                    <label>A:</label>
+                    <input type="text" id="opt-A">
+                </div>
+                <div class="form-group">
+                    <label>B:</label>
+                    <input type="text" id="opt-B">
+                </div>
+                <div class="form-group">
+                    <label>C:</label>
+                    <input type="text" id="opt-C">
+                </div>
+                <div class="form-group">
+                    <label>D:</label>
+                    <input type="text" id="opt-D">
+                </div>
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+            <div class="form-group">
+                <label>正確答案 (例如: A 或 ABCD):</label>
+                <input type="text" id="correct-answer">
+            </div>
+            <div class="form-group">
+                <label>領域編號:</label>
+                <input type="number" id="domain-id">
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label>詳解 / 解析:</label>
+            <textarea id="explanation-text"></textarea>
+        </div>
+
+        <div class="form-group">
+            <label>Admin Token (必填):</label>
+            <input type="password" id="admin-token" placeholder="請輸入管理員令牌">
+        </div>
+
+        <div class="actions">
+            <a href="javascript:window.close()" class="btn btn-cancel">關閉視窗</a>
+            <button class="btn btn-save" onclick="saveQuestion()">💾 儲存修改</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const params = new URLSearchParams(window.location.search);
+    const cert = params.get('cert');
+    const bank = params.get('bank');
+    const qid = params.get('qid');
+    const urlToken = params.get('token');
+    let originalData = null;
+
+    async function loadQuestion() {
+        if (!bank || !qid) {
+            showError('缺少必要參數');
+            return;
+        }
+
+        document.getElementById('display-bank').textContent = `題庫: ${bank}`;
+        document.getElementById('display-qid').textContent = `題號: ${qid}`;
+        
+        // 如果 URL 中有 token，預填到輸入框
+        if (urlToken) {
+            document.getElementById('admin-token').value = urlToken;
+        }
+
+        try {
+            const response = await fetch(`/api/question?cert=${cert}&bank=${bank}&qid=${qid}`);
+            if (!response.ok) throw new Error(await response.text());
+            
+            const q = await response.json();
+            originalData = q;
+
+            // 填充表單
+            document.getElementById('question-text').value = q.題目 || q.question || '';
+            document.getElementById('correct-answer').value = q.正確答案 || q.ans || q.correct_answer || q.answer || '';
+            document.getElementById('domain-id').value = q.領域 || q.domain || 0;
+            document.getElementById('explanation-text').value = q.詳解 || q.explanation || q.exp || q.解析 || q.解釋 || '';
+
+            // 選項處理 (v1.3.14 優化)
+            // 先嘗試從 欄位 A, B, C, D 直接抓取 (部分題庫格式)
+            let optA = q.A || '';
+            let optB = q.B || '';
+            let optC = q.C || '';
+            let optD = q.D || '';
+
+            // 如果根目錄沒抓到，再嘗試從選項物件中抓取
+            if (!optA && !optB) {
+                const opts = q.選項 || q.options || q.choices || q.Options || {};
+                console.log('[DEBUG] 偵測到的選項物件數據:', opts);
+                
+                if (typeof opts === 'object' && opts !== null) {
+                    if (Array.isArray(opts)) {
+                        // 處理陣列格式 ["選項1", "選項2", ...]
+                        optA = opts[0] || '';
+                        optB = opts[1] || '';
+                        optC = opts[2] || '';
+                        optD = opts[3] || '';
+                    } else {
+                        // 處理物件格式 {"A": "...", "B": "..."}
+                        optA = opts.A || opts.a || '';
+                        optB = opts.B || opts.b || '';
+                        optC = opts.C || opts.c || '';
+                        optD = opts.D || opts.d || '';
+                        
+                        // 如果 A-D 仍沒抓到，嘗試依照順序抓取物件的內容
+                        if (!optA && !optB) {
+                            const vals = Object.values(opts);
+                            optA = vals[0] || '';
+                            optB = vals[1] || '';
+                            optC = vals[2] || '';
+                            optD = vals[3] || '';
+                        }
+                    }
+                }
+            }
+
+            document.getElementById('opt-A').value = optA;
+            document.getElementById('opt-B').value = optB;
+            document.getElementById('opt-C').value = optC;
+            document.getElementById('opt-D').value = optD;
+
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('editor').style.display = 'block';
+        } catch (error) {
+            showError(`載入失敗: ${error.message}`);
+        }
+    }
+
+    async function saveQuestion() {
+        const token = document.getElementById('admin-token').value;
+        if (!token) {
+            alert('請輸入 Admin Token 以進行儲存');
+            return;
+        }
+
+        const updatedQ = {
+            ...originalData,
+            "題目": document.getElementById('question-text').value,
+            "正確答案": document.getElementById('correct-answer').value,
+            "領域": parseInt(document.getElementById('domain-id').value),
+            "詳解": document.getElementById('explanation-text').value,
+            "選項": {
+                "A": document.getElementById('opt-A').value,
+                "B": document.getElementById('opt-B').value,
+                "C": document.getElementById('opt-C').value,
+                "D": document.getElementById('opt-D').value
+            }
+        };
+
+        // 為了相容不同格式，若原資料有英文欄位也一併更新
+        if (originalData.question) updatedQ.question = updatedQ.題目;
+        if (originalData.ans) updatedQ.ans = updatedQ.正確答案;
+        if (originalData.exp) updatedQ.exp = updatedQ.詳解;
+
+        try {
+            const response = await fetch('/api/save_question', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    token: token,
+                    bank: bank,
+                    qid: qid,
+                    question: updatedQ
+                })
+            });
+
+            const result = await response.json();
+            if (result.status === 'success') {
+                document.getElementById('success').textContent = result.message;
+                document.getElementById('success').style.display = 'block';
+                document.getElementById('error').style.display = 'none';
+                window.scrollTo(0, 0);
+                setTimeout(() => {
+                    if (window.opener) {
+                        alert('儲存成功！請重新開始練習以套用變更。');
+                        window.close();
+                    }
+                }, 1500);
+            } else {
+                throw new Error(result.error || '儲存失敗');
+            }
+        } catch (error) {
+            showError(`儲存失敗: ${error.message}`);
+        }
+    }
+
+    function showError(msg) {
+        const errEl = document.getElementById('error');
+        errEl.textContent = msg;
+        errEl.style.display = 'block';
+        document.getElementById('loading').style.display = 'none';
+    }
+
+    window.onload = loadQuestion;
+</script>
+
+</body>
+</html>

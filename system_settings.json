@@ -1,0 +1,7 @@
+{
+  "shuffle_options": false,
+  "enable_ai_explain": true,
+  "enable_tts": true,
+  "enable_translate": true,
+  "enable_privileged_edit": true
+}

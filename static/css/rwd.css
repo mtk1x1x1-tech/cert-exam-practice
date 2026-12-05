@@ -1,0 +1,20 @@
+html,body{font-size:var(--fs-base);background:var(--bg);color:var(--fg);margin:0;}
+.container{max-width:980px;margin:0 auto;padding:0 1rem;}
+#question-images{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.5rem;}
+.buttons{display:flex;flex-wrap:wrap;gap:.5rem;}
+@media(max-width:1024px){.container{padding:0 .75rem;}}
+@media(max-width:480px){#question-images{grid-template-columns:1fr;}button,.btn{width:100%;font-size:1rem;}}
+
+/* Panel 定位由 JS initPanel() 管理，此處僅保留全域樣式 */
+#panel{display:block;}
+
+
+.question-card{background:var(--card-bg);border:1px solid var(--card-border);}
+#panel{background:var(--panel-bg);border:1px solid var(--panel-border);}
+.option-btn{background:var(--card-bg);border:1px solid var(--card-border);color:var(--fg);}
+.option-btn.selected{background:var(--btn-bg);color:var(--btn-fg);border-color:var(--btn-bg);}
+.q-link{background:var(--panel-bg);border:1px solid var(--panel-border);color:var(--fg);}
+.q-state-unanswered{background:var(--panel-bg);}
+.q-state-answered{background:#bfe5ff;}
+.q-state-marked{background:#fffbe0;}
+.q-state-wrong{border:2px solid var(--wrong-border);}

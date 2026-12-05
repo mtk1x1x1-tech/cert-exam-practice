@@ -1,0 +1,426 @@
+/**
+ * 商業級視覺風格系統 (Business-Grade Design System)
+ * 用於提升系統的質感與 UX
+ */
+
+/* 基礎元件重構 */
+.modern-card {
+    background: var(--card-bg);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+    border: 1px solid rgba(226, 232, 240, 0.1);
+    transition: var(--transition-base);
+}
+
+.modern-card:hover {
+    box-shadow: var(--shadow-lg);
+    transform: translateY(-2px);
+}
+
+.modern-btn {
+    padding: 10px 20px;
+    border-radius: var(--radius-md);
+    font-weight: 600;
+    cursor: pointer;
+    transition: var(--transition-base);
+    border: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.modern-btn-primary {
+    background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+    color: white;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
+}
+
+.modern-btn-primary:hover {
+    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.3);
+    filter: brightness(1.1);
+}
+
+.modern-btn-primary:active {
+    transform: scale(0.95);
+}
+
+/* 選項按鈕美化 */
+.option-btn-modern {
+    width: 100%;
+    padding: 16px 24px;
+    margin: 12px 0;
+    background: var(--card-bg);
+    border: 2px solid #e2e8f0;
+    border-radius: var(--radius-md);
+    text-align: left;
+    font-size: 1.05rem;
+    color: var(--text-main);
+    transition: var(--transition-base);
+    position: relative;
+    overflow: hidden;
+}
+
+body.dark .option-btn-modern {
+    border-color: var(--card-border);
+    color: var(--text-main);
+}
+
+.option-btn-modern:hover {
+    border-color: var(--brand-primary);
+    background: rgba(37, 99, 235, 0.03);
+}
+
+.option-btn-modern.selected {
+    border-color: var(--brand-primary);
+    background: rgba(37, 99, 235, 0.08);
+    box-shadow: inset 0 0 0 1px var(--brand-primary);
+}
+
+/* 進度條美化 */
+.progress-container-modern {
+    width: 100%;
+    height: 8px;
+    background: #e2e8f0;
+    border-radius: var(--radius-full);
+    overflow: hidden;
+}
+
+body.dark .progress-container-modern {
+    background: #1e2a42;
+}
+
+.progress-fill-modern {
+    height: 100%;
+    background: linear-gradient(90deg, #60a5fa 0%, #2563eb 100%);
+    transition: width 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* 微動畫定義 */
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-in {
+    animation: fadeIn 0.4s ease forwards;
+}
+
+/* 全域版面與背景 */
+.modern-app {
+    background-color: var(--app-bg);
+    margin: 0;
+    min-height: 100vh;
+}
+
+.app-background {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 400px;
+    background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
+    z-index: -1;
+    clip-path: ellipse(150% 100% at 50% 0%);
+}
+
+.app-glass-container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 20px;
+}
+
+/* 現代化導覽列 */
+.modern-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 20px 0 40px;
+    color: white;
+}
+
+.header-logo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.logo-icon {
+    font-size: 2rem;
+}
+
+.logo-text {
+    font-size: 1.5rem;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+}
+
+.logo-text .text-primary {
+    color: #93c5fd;
+}
+
+.header-nav {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+}
+
+.shuffle-badge {
+    background: rgba(255, 255, 255, 0.2);
+    backdrop-filter: blur(8px);
+    padding: 6px 14px;
+    border-radius: var(--radius-full);
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.theme-toggle {
+    cursor: pointer;
+    font-size: 1.25rem;
+    width: 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.15);
+    border-radius: 50%;
+    transition: var(--transition-base);
+}
+
+.theme-toggle:hover {
+    background: rgba(255, 255, 255, 0.25);
+    transform: rotate(15deg);
+}
+
+/* 內容區塊樣式 */
+.modern-main-content {
+    background: var(--card-bg);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-xl);
+    padding: 40px;
+    margin-bottom: 40px;
+}
+
+.modern-title {
+    font-size: 2.25rem;
+    font-weight: 800;
+    color: var(--text-main);
+    margin-bottom: 30px;
+    text-align: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 15px;
+}
+
+.version-tag {
+    font-size: 0.9rem;
+    background: var(--card-header-bg);
+    color: var(--text-muted);
+    padding: 4px 12px;
+    border-radius: var(--radius-md);
+    font-weight: 500;
+}
+
+/* 現代化表單控制 */
+.modern-fieldset {
+    border: 1px solid #e2e8f0;
+    border-radius: var(--radius-md);
+    padding: 30px;
+    margin-bottom: 30px;
+}
+
+body.dark .modern-fieldset {
+    border-color: var(--card-border);
+}
+
+.modern-legend {
+    padding: 0 15px;
+    font-weight: 700;
+    color: var(--brand-primary);
+    font-size: 1.1rem;
+}
+
+.field-row {
+    display: flex;
+    gap: 25px;
+    margin-bottom: 25px;
+    flex-wrap: wrap;
+}
+
+.field-group {
+    flex: 1;
+    min-width: 250px;
+}
+
+.modern-label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 10px;
+    color: var(--text-muted);
+    font-size: 0.95rem;
+}
+
+.modern-select {
+    width: 100%;
+    padding: 12px 16px;
+    border-radius: var(--radius-md);
+    border: 1px solid #cbd5e1;
+    background-color: #f8fafc;
+    font-size: 1rem;
+    color: var(--text-main);
+    transition: var(--transition-base);
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%2364748b'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 16px center;
+    background-size: 18px;
+}
+
+.modern-select:focus {
+    outline: none;
+    border-color: var(--brand-primary);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+body.dark .modern-select {
+    background-color: #1e2a42;
+    border-color: var(--card-border);
+    color: var(--text-main);
+}
+
+body.dark .modern-select:focus {
+    box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.2);
+}
+
+/* 模式選擇器 (Segmented Control) */
+.mode-selector {
+    background: #f1f5f9;
+    padding: 6px;
+    border-radius: var(--radius-md);
+    display: flex;
+}
+
+body.dark .mode-selector {
+    background: #1e2a42;
+}
+
+.mode-btn {
+    flex: 1;
+    cursor: pointer;
+    text-align: center;
+}
+
+.mode-btn input {
+    display: none;
+}
+
+.mode-btn span {
+    display: block;
+    padding: 10px 15px;
+    border-radius: 8px;
+    font-weight: 600;
+    color: var(--text-muted);
+    transition: var(--transition-base);
+}
+
+.mode-btn input:checked + span {
+    background: white;
+    color: var(--brand-primary);
+    box-shadow: var(--shadow-sm);
+}
+
+body.dark .mode-btn input:checked + span {
+    background: #2d3a50;
+    color: var(--brand-primary);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+/* 強化題目卡片 */
+.question-card-modern {
+    background: var(--card-bg);
+    border-radius: var(--radius-lg);
+    padding: 30px;
+    margin-bottom: 25px;
+    border: 1px solid rgba(0,0,0,0.05);
+    box-shadow: var(--shadow-md);
+    position: relative;
+    animation: fadeIn 0.5s ease;
+}
+
+.question-title {
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.6;
+    color: var(--text-main);
+    margin-bottom: 20px;
+    font-family: system-ui, -apple-system, sans-serif;
+}
+
+/* 題目文字容器 - 確保文字顯示穩定 */
+.question-text-container {
+    margin-bottom: 20px;
+}
+
+.question-main-text {
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.6;
+    color: var(--text-main);
+    margin-bottom: 0;
+    word-break: break-word;
+    overflow-wrap: break-word;
+    hyphens: auto;
+    font-family: system-ui, -apple-system, sans-serif;
+}
+
+.modern-mark-btn {
+    position: absolute;
+    top: 25px;
+    right: 25px;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: #fef3c7;
+    color: #d97706;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    cursor: pointer;
+    transition: var(--transition-base);
+    z-index: 10;
+}
+
+body.dark .modern-mark-btn {
+    background: #2d3a50;
+    color: var(--status-warning);
+}
+
+.modern-mark-btn:hover {
+    background: #fde68a;
+    transform: scale(1.1);
+}
+
+body.dark .modern-mark-btn:hover {
+    background: #3b4a65;
+}
+
+.modern-result-box {
+    margin-top: 25px;
+    padding: 20px;
+    border-radius: var(--radius-md);
+    background: #f0f9ff;
+    border-left: 5px solid var(--brand-primary);
+    animation: fadeIn 0.3s ease;
+}
+
+body.dark .modern-result-box {
+    background: #1e2a42;
+}
+
+body.dark .modern-result-box {
+    background: #1e293b;
+    border-left-color: var(--brand-primary);
+    color: #cbd5e1;
+}

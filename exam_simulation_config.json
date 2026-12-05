@@ -1,0 +1,167 @@
+{
+  "exam_configs": {
+    "ceh": {
+      "domains": {
+        "1": {
+          "description": "Ethical Hacking Fundamentals",
+          "name": "Ethical Hacking",
+          "percentage": 100
+        }
+      },
+      "name": "CEH 道德駭客認證",
+      "order": 2,
+      "time_limit": 240,
+      "total_questions": 125
+    },
+    "cisa": {
+      "domains": {
+        "1": {
+          "description": "Information Systems Auditing Process",
+          "name": "信息系統審計流程",
+          "percentage": 21
+        },
+        "2": {
+          "description": "IT Governance and Management",
+          "name": "IT治理與管理",
+          "percentage": 17
+        },
+        "3": {
+          "description": "Information Systems Acquisition, Development and Implementation",
+          "name": "信息系統的獲取、開發與實施",
+          "percentage": 12
+        },
+        "4": {
+          "description": "Information Systems Operations and Business Resilience",
+          "name": "信息系統運營與業務恢復",
+          "percentage": 23
+        },
+        "5": {
+          "description": "Protection of Information Assets",
+          "name": "信息資產的保護",
+          "percentage": 27
+        }
+      },
+      "name": "CISA 認證信息系統審計師",
+      "order": 1,
+      "time_limit": 240,
+      "total_questions": 150
+    },
+    "cism": {
+      "domains": {
+        "1": {
+          "description": "Enterprise Governance、Information Security Strategy",
+          "name": "資訊安全治理",
+          "percentage": 17
+        },
+        "2": {
+          "description": "Information Security Risk Assessment、Information Security Risk Response",
+          "name": "資訊安全風險管理",
+          "percentage": 20
+        },
+        "3": {
+          "description": "Information Security Program Development、Information Security Program Management",
+          "name": "資訊安全計劃",
+          "percentage": 33
+        },
+        "4": {
+          "description": "Incident Management Readiness、Incident Management Operations",
+          "name": "事故管理",
+          "percentage": 30
+        }
+      },
+      "name": "CISM 認證信息安全經理",
+      "order": 4,
+      "time_limit": 240,
+      "total_questions": 150
+    },
+    "cissp": {
+      "domains": {
+        "1": {
+          "description": "Security and Risk Management",
+          "name": "安全與風險管理",
+          "percentage": 15
+        },
+        "2": {
+          "description": "Asset Security",
+          "name": "資產安全",
+          "percentage": 10
+        },
+        "3": {
+          "description": "Security Architecture and Engineering",
+          "name": "安全架構與工程",
+          "percentage": 13
+        },
+        "4": {
+          "description": "Communication and Network Security",
+          "name": "通信與網路安全",
+          "percentage": 13
+        },
+        "5": {
+          "description": "Identity and Access Management",
+          "name": "身份與存取管理",
+          "percentage": 13
+        },
+        "6": {
+          "description": "Security Assessment and Testing",
+          "name": "安全評估與測試",
+          "percentage": 12
+        },
+        "7": {
+          "description": "Security Operations",
+          "name": "安全營運",
+          "percentage": 13
+        },
+        "8": {
+          "description": "Software Development Security",
+          "name": "軟體開發安全",
+          "percentage": 11
+        }
+      },
+      "name": "CISSP 認證信息系統安全專家",
+      "order": 3,
+      "time_limit": 180,
+      "total_questions": 125
+    },
+    "ecih": {
+      "domains": {
+        "1": {
+          "description": "Incident Handling and Response",
+          "name": "事件處理與回應",
+          "percentage": 25
+        },
+        "2": {
+          "description": "Digital Forensics Fundamentals",
+          "name": "數位鑑識基礎",
+          "percentage": 25
+        },
+        "3": {
+          "description": "Investigation Procedures and Evidence Handling",
+          "name": "調查程序與證據處理",
+          "percentage": 25
+        },
+        "4": {
+          "description": "惡意軟體事件處理",
+          "name": "Malware Incident Handling",
+          "percentage": 25
+        }
+      },
+      "name": "ECIH 計算機駭客事件處理師",
+      "order": 5,
+      "time_limit": 120,
+      "total_questions": 50
+    },
+    "juniper": {
+      "domains": {
+        "1": {
+          "description": "Networking Fundamentals and Security",
+          "name": "網路基礎與安全",
+          "percentage": 100
+        }
+      },
+      "name": "Juniper 網路認證",
+      "order": 6,
+      "time_limit": 90,
+      "total_questions": 65
+    }
+  }
+}

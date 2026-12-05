@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>仿真考試配置管理</title>
+<style>
+body{font-family:Arial,Helvetica,sans-serif;margin:20px;background:#f5f5f5;}
+.container{max-width:1200px;margin:0 auto;background:white;padding:20px;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,0.1);}
+h1{color:#333;border-bottom:2px solid #007bff;padding-bottom:10px;}
+.cert-section{margin-bottom:30px;padding:20px;border:1px solid #ddd;border-radius:8px;background:#f9f9f9;}
+.cert-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px;}
+.cert-title{font-size:1.2em;font-weight:bold;color:#007bff;}
+.form-group{margin-bottom:15px;}
+.form-group label{display:block;margin-bottom:5px;font-weight:bold;color:#555;}
+.form-group input, .form-group textarea{width:100%;padding:8px;border:1px solid #ddd;border-radius:4px;font-size:14px;}
+.form-group input[type="number"]{width:100px;}
+.domains-container{margin-top:15px;}
+.domain-item{background:white;padding:15px;margin-bottom:10px;border:1px solid #ddd;border-radius:6px;}
+.domain-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;}
+.domain-title{font-weight:bold;color:#333;}
+.btn{padding:8px 16px;border:none;border-radius:4px;cursor:pointer;font-size:14px;transition:all 0.3s;}
+.btn-primary{background:#007bff;color:white;}
+.btn-primary:hover{background:#0056b3;}
+.btn-success{background:#28a745;color:white;}
+.btn-success:hover{background:#1e7e34;}
+.btn-danger{background:#dc3545;color:white;}
+.btn-danger:hover{background:#c82333;}
+.btn-secondary{background:#6c757d;color:white;}
+.btn-secondary:hover{background:#545b62;}
+.status{padding:10px;margin:10px 0;border-radius:4px;}
+.status.success{background:#d4edda;color:#155724;border:1px solid #c3e6cb;}
+.status.error{background:#f8d7da;color:#721c24;border:1px solid #f5c6cb;}
+.domain-grid{display:grid;grid-template-columns:1fr 2fr 1fr;gap:10px;align-items:center;}
+.add-domain{margin-top:10px;}
+</style>
+</head>
+<body>
+
+<div class="container">
+    <div class="admin-nav" style="background:#333; padding:12px 20px; margin-bottom:25px; border-radius:8px; display:flex; gap:20px; align-items:center; flex-wrap: wrap;">
+        <a href="/" style="color:white; text-decoration:none; font-weight:bold; margin-right:10px;">🏠 回首頁</a>
+        <a href="/admin/ai" style="color:white; text-decoration:none; font-size:14px;">🤖 AI 管理</a>
+        <a href="/admin/voice" style="color:white; text-decoration:none; font-size:14px;">🎤 語音管理</a>
+        <a href="/admin/exam_simulation" style="color:#fff; text-decoration:none; font-size:14px; padding:6px 12px; background:#007bff; border-radius:4px; font-weight:bold;">🎯 考試配置</a>
+        <a href="/admin/feedback" style="color:white; text-decoration:none; font-size:14px;">💬 回饋管理</a>
+    </div>
+
+    <h1>🎯 仿真考試配置管理</h1>
+    
+    <div id="status"></div>
+    
+    <div style="margin-bottom:20px;">
+        <label for="adminToken">Admin Token:</label>
+        <input type="password" id="adminToken" placeholder="請輸入管理員Token">
+        <button class="btn btn-primary" onclick="loadConfig()">載入配置</button>
+        <button class="btn btn-success" onclick="saveConfig()">儲存配置</button>
+    </div>
+    
+    <div id="configContainer">
+        <!-- 配置內容將在這裡動態生成 -->
+    </div>
+    
+    <div style="margin-top:20px;">
+        <button class="btn btn-secondary" onclick="addNewCert()">新增認證</button>
+    </div>
+</div>
+
+<script>
+let examConfig = { exam_configs: {} };
+
+// 載入配置
+async function loadConfig() {
+    try {
+        const response = await fetch('/exam_simulation_config');
+        examConfig = await response.json();
+        renderConfig();
+        showStatus('配置載入成功', 'success');
+    } catch (error) {
+        showStatus('載入配置失敗: ' + error.message, 'error');
+    }
+}
+
+// 儲存配置
+async function saveConfig() {
+    const token = document.getElementById('adminToken').value;
+    if (!token) {
+        showStatus('請輸入Admin Token', 'error');
+        return;
+    }
+    
+    try {
+        const response = await fetch(`/exam_simulation_config?token=${token}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(examConfig)
+        });
+        
+        const result = await response.json();
+        if (result.status === 'success') {
+            showStatus('配置儲存成功', 'success');
+        } else {
+            showStatus('儲存失敗: ' + (result.error || '未知錯誤'), 'error');
+        }
+    } catch (error) {
+        showStatus('儲存配置失敗: ' + error.message, 'error');
+    }
+}
+
+// 顯示狀態訊息
+function showStatus(message, type) {
+    const statusDiv = document.getElementById('status');
+    statusDiv.innerHTML = `<div class="status ${type}">${message}</div>`;
+    setTimeout(() => {
+        statusDiv.innerHTML = '';
+    }, 5000);
+}
+
+// 渲染配置介面
+function renderConfig() {
+    const container = document.getElementById('configContainer');
+    container.innerHTML = '';
+    
+    // 依照 order 排序
+    const sortedCerts = Object.entries(examConfig.exam_configs).sort((a, b) => 
+        (a[1].order || 999) - (b[1].order || 999)
+    );
+    
+    sortedCerts.forEach(([certId, config], index) => {
+        const certDiv = createCertSection(certId, config, index, sortedCerts.length);
+        container.appendChild(certDiv);
+    });
+}
+
+// 創建認證配置區塊
+function createCertSection(certId, config, index, total) {
+    const div = document.createElement('div');
+    div.className = 'cert-section';
+    div.innerHTML = `
+        <div class="cert-header">
+            <div class="cert-title">
+                ${certId.toUpperCase()} - ${config.name} (順序: ${config.order || 0})
+            </div>
+            <div>
+                <button class="btn btn-secondary" onclick="moveCert('${certId}', -1)" ${index === 0 ? 'disabled' : ''}>↑ 上移</button>
+                <button class="btn btn-secondary" onclick="moveCert('${certId}', 1)" ${index === total - 1 ? 'disabled' : ''}>↓ 下移</button>
+                <button class="btn btn-danger" onclick="deleteCert('${certId}')">刪除認證</button>
+            </div>
+        </div>
+        
+        <div class="form-group">
+            <label>認證名稱:</label>
+            <input type="text" value="${config.name}" onchange="updateCertField('${certId}', 'name', this.value)">
+        </div>
+        
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:15px;">
+            <div class="form-group">
+                <label>總題數:</label>
+                <input type="number" value="${config.total_questions}" onchange="updateCertField('${certId}', 'total_questions', parseInt(this.value))">
+            </div>
+            <div class="form-group">
+                <label>考試時間 (分鐘):</label>
+                <input type="number" value="${config.time_limit}" onchange="updateCertField('${certId}', 'time_limit', parseInt(this.value))">
+            </div>
+            <div class="form-group">
+                <label>顯示順序:</label>
+                <input type="number" value="${config.order || 0}" onchange="updateCertField('${certId}', 'order', parseInt(this.value))">
+            </div>
+        </div>
+        
+        <div class="domains-container">
+            <h3>領域配置</h3>
+            <div id="domains-${certId}">
+                ${renderDomains(certId, config.domains)}
+            </div>
+            <button class="btn btn-secondary add-domain" onclick="addDomain('${certId}')">新增領域</button>
+        </div>
+    `;
+    return div;
+}
+
+// 渲染領域配置
+function renderDomains(certId, domains) {
+    let html = '';
+    Object.entries(domains).forEach(([domainId, domain]) => {
+        html += `
+            <div class="domain-item">
+                <div class="domain-header">
+                    <div class="domain-title">領域 ${domainId}</div>
+                    <button class="btn btn-danger" onclick="deleteDomain('${certId}', '${domainId}')">刪除</button>
+                </div>
+                <div class="domain-grid">
+                    <div class="form-group">
+                        <label>領域名稱:</label>
+                        <input type="text" value="${domain.name}" onchange="updateDomainField('${certId}', '${domainId}', 'name', this.value)">
+                    </div>
+                    <div class="form-group">
+                        <label>描述:</label>
+                        <textarea rows="2" onchange="updateDomainField('${certId}', '${domainId}', 'description', this.value)">${domain.description}</textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>比例 (%):</label>
+                        <input type="number" min="0" max="100" value="${domain.percentage}" onchange="updateDomainField('${certId}', '${domainId}', 'percentage', parseInt(this.value))">
+                    </div>
+                </div>
+            </div>
+        `;
+    });
+    return html;
+}
+
+// 移動認證順序
+function moveCert(certId, direction) {
+    const certs = Object.entries(examConfig.exam_configs).sort((a, b) => 
+        (a[1].order || 999) - (b[1].order || 999)
+    );
+    
+    const index = certs.findIndex(([id, _]) => id === certId);
+    if (index === -1) return;
+    
+    const newIndex = index + direction;
+    if (newIndex < 0 || newIndex >= certs.length) return;
+    
+    // 交換順序並重新分配所有 order 以確保一致性
+    const temp = certs[index];
+    certs[index] = certs[newIndex];
+    certs[newIndex] = temp;
+    
+    // 更新所有項目的 order 值
+    certs.forEach((item, idx) => {
+        item[1].order = idx + 1;
+    });
+    
+    renderConfig();
+}
+
+// 更新認證欄位
+function updateCertField(certId, field, value) {
+    examConfig.exam_configs[certId][field] = value;
+    if (field === 'order') {
+        renderConfig();
+    }
+}
+
+// 更新領域欄位
+function updateDomainField(certId, domainId, field, value) {
+    examConfig.exam_configs[certId].domains[domainId][field] = value;
+}
+
+// 新增認證
+function addNewCert() {
+    const certId = prompt('請輸入認證ID (例如: cissp, cism):');
+    if (!certId) return;
+    
+    if (examConfig.exam_configs[certId]) {
+        alert('該認證已存在！');
+        return;
+    }
+    
+    examConfig.exam_configs[certId] = {
+        name: `${certId.toUpperCase()} 認證`,
+        total_questions: 100,
+        time_limit: 180,
+        domains: {
+            "1": {
+                name: "領域 1",
+                description: "請輸入領域描述",
+                percentage: 100
+            }
+        }
+    };
+    
+    renderConfig();
+}
+
+// 刪除認證
+function deleteCert(certId) {
+    if (confirm(`確定要刪除 ${certId.toUpperCase()} 認證配置嗎？`)) {
+        delete examConfig.exam_configs[certId];
+        renderConfig();
+    }
+}
+
+// 新增領域
+function addDomain(certId) {
+    const domains = examConfig.exam_configs[certId].domains;
+    const domainIds = Object.keys(domains).map(id => parseInt(id));
+    const newDomainId = Math.max(...domainIds, 0) + 1;
+    
+    domains[newDomainId.toString()] = {
+        name: `領域 ${newDomainId}`,
+        description: "請輸入領域描述",
+        percentage: 0
+    };
+    
+    renderConfig();
+}
+
+// 刪除領域
+function deleteDomain(certId, domainId) {
+    if (confirm(`確定要刪除領域 ${domainId} 嗎？`)) {
+        delete examConfig.exam_configs[certId].domains[domainId];
+        renderConfig();
+    }
+}
+
+// 頁面載入時自動載入配置
+window.addEventListener('DOMContentLoaded', loadConfig);
+</script>
+
+</body>
+</html>

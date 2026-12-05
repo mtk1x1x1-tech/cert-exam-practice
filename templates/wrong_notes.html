@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能錯題筆記 - {{ data.cert }}</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { 
+            font-family: 'Microsoft JhengHei', 'PingFang TC', 'Helvetica Neue', Arial, sans-serif; 
+            line-height: 1.8; 
+            margin: 0; 
+            padding: 20px; 
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+            color: #2d3748;
+        }
+        .container { 
+            max-width: 1200px; 
+            margin: 0 auto; 
+            background: white; 
+            border-radius: 16px; 
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+        .header { 
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
+            color: white; 
+            padding: 40px 30px; 
+            text-align: center;
+            position: relative;
+        }
+        .header h1 { 
+            margin: 0 0 15px 0; 
+            font-size: 2.5em; 
+            font-weight: 700;
+        }
+        .content { padding: 40px 30px; }
+        .summary { 
+            background: linear-gradient(135deg, #e8f4fd 0%, #f0f9ff 100%); 
+            padding: 30px; 
+            border-radius: 12px; 
+            margin-bottom: 40px; 
+            border-left: 6px solid #3b82f6;
+        }
+        .stats-grid { 
+            display: grid; 
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); 
+            gap: 20px; 
+        }
+        .stat-card { 
+            background: white; 
+            padding: 25px 20px; 
+            border-radius: 12px; 
+            box-shadow: 0 4px 12px rgba(0,0,0,0.08); 
+            text-align: center; 
+            border-top: 4px solid #3b82f6;
+        }
+        .stat-card h3 { 
+            margin: 0 0 8px 0; 
+            font-size: 2.2em; 
+            color: #3b82f6; 
+        }
+        .question-card { 
+            border: 1px solid #e5e7eb; 
+            margin: 25px 0; 
+            border-radius: 12px; 
+            background: white;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+        }
+        .question-card.high-freq { border-left: 6px solid #ef4444; }
+        .question-card.medium-freq { border-left: 6px solid #f59e0b; }
+        .question-card.low-freq { border-left: 6px solid #10b981; }
+        .question-header {
+            background: #f8fafc;
+            padding: 20px 25px;
+            border-bottom: 1px solid #e5e7eb;
+        }
+        .print-btn { 
+            background: #3b82f6; 
+            color: white; 
+            padding: 12px 24px; 
+            border: none; 
+            border-radius: 8px; 
+            cursor: pointer; 
+            font-weight: 600;
+        }
+        @media print { .print-btn { display: none; } }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🧠 智能錯題筆記</h1>
+            <p>認證：{{ data.cert }} | 題庫：{{ data.bank }}</p>
+            <p>生成時間：{{ data.generated_time }}</p>
+            <button class="print-btn" onclick="window.print()">🖨️ 列印筆記</button>
+        </div>
+        <div class="content">
+            <div class="summary">
+                <h2>📊 錯題統計摘要</h2>
+                <div class="stats-grid">
+                    <div class="stat-card"><h3>{{ data.summary.total_questions }}</h3><p>錯題總數</p></div>
+                    <div class="stat-card"><h3>{{ "%.1f"|format(data.summary.avg_wrong_per_question) }}</h3><p>平均錯誤次數</p></div>
+                    <div class="stat-card"><h3>{{ data.summary.total_wrong_count }}</h3><p>總錯誤次數</p></div>
+                </div>
+            </div>
+            
+            {% for question in data.wrong_questions %}
+            <div class="question-card {% if question.wrong_count >= 5 %}high-freq{% elif question.wrong_count >= 3 %}medium-freq{% else %}low-freq{% endif %}">
+                <div class="question-header">
+                    <div class="question-number">第 {{ loop.index }} 題</div>
+                    <div class="question-text">{{ question.question_text }}</div>
+                </div>
+                <div class="question-body" style="padding: 25px;">
+                    {% if question.options %}
+                    <div style="margin-bottom: 20px;">
+                        {% for key, val in question.options.items() %}
+                        <div style="margin: 8px 0; padding: 10px; background: #f8f9fa; border-radius: 6px; {% if key == question.correct_answer %}border: 1px solid #16a34a; background: #f0fdf4;{% endif %}">
+                            <strong>{{ key }}.</strong> {{ val }}
+                            {% if key == question.correct_answer %}<span style="color: #16a34a; float: right;">✓ 正確答案</span>{% endif %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                    <div style="background: #f9fafb; padding: 15px; border-radius: 8px; font-size: 0.9em;">
+                        <p><strong>正確答案：</strong>{{ question.correct_answer }} | <strong>錯誤次數：</strong>{{ question.wrong_count }}</p>
+                        {% if question.explanation %}
+                        <p><strong>解析：</strong>{{ question.explanation }}</p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</body>
+</html>

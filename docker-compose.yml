@@ -1,0 +1,33 @@
+services:
+  exam-system:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: exam-system
+    ports:
+      - "5000:5005"
+    volumes:
+      # 題庫目錄（主機若無此目錄請先建立，否則 Docker 會掛空目錄覆蓋映像）
+      - ./question_banks:/app/question_banks
+      # 資料庫與歷史紀錄持久化
+      - ./data:/app/data
+    environment:
+      - FLASK_ENV=production
+      - PYTHONUNBUFFERED=1
+      - ADMIN_TOKEN=${ADMIN_TOKEN:-admin}
+      # TTS API Keys (優先於 JSON 設定檔中的值)
+      - TTS_GOOGLE_API_KEY=${TTS_GOOGLE_API_KEY:-}
+      - TTS_ELEVENLABS_API_KEY=${TTS_ELEVENLABS_API_KEY:-}
+      - TTS_AZURE_API_KEY=${TTS_AZURE_API_KEY:-}
+      - TTS_AZURE_REGION=${TTS_AZURE_REGION:-}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5005/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+networks:
+  default:
+    name: exam-system-network
