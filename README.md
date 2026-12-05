@@ -46,6 +46,7 @@ cert-exam-practice/
 │   ├── css/
 │   ├── js/
 │   └── icons/
+├── tools/question_bank_generator/  # 題庫自動產生工具
 ├── requirements.txt            # Python 依賴
 ├── Dockerfile                  # 容器映像
 ├── docker-compose.yml          # 容器編排
@@ -161,19 +162,12 @@ python app.py
 
 ---
 
-## 📄 授權條款
-
-本專案採用 **Apache License 2.0** 授權。詳見 [LICENSE](LICENSE)。
-
-> **重要提醒**：本系統**不包含任何題庫內容**。使用者需自行合法取得題庫（如官方練習題、授權教材題庫）並置於 `question_banks/` 目錄。請尊重智慧財產權，勿將受版權保護的題庫上傳至公開倉庫。
-
----
-
 ## 🛠️ 題庫自動產生工具 (`tools/question_bank_generator/`)
 
 讓使用者能將**原始素材**（教材筆記、PDF 文字、舊題庫）餵給 AI，自動產出符合系統格式的標準題庫 JSON。
 
 ### 功能特色
+
 - 🤖 **多 AI 支援**：OpenAI / Anthropic / Google / 本地模型 (LM Studio, Ollama)
 - 📝 **認證專屬 Prompt**：CISSP / CISM / CISA / CEH / ECIH / Juniper 內建出題風格
 - 🔄 **格式轉換**：CSV / Excel / JSON / Anki / 文字 → 標準 JSON
@@ -206,8 +200,15 @@ python generate.py \
 python validate.py --input ../../question_banks/cissp_domain1_generated.json --report report.html
 ```
 
-### 詳細文件
-請見 [`tools/question_bank_generator/README.md`](tools/question_bank_generator/README.md)
+詳細文件請見 [`tools/question_bank_generator/README.md`](tools/question_bank_generator/README.md)
+
+---
+
+## 📄 授權條款
+
+本專案採用 **Apache License 2.0** 授權。詳見 [LICENSE](LICENSE)。
+
+> **重要提醒**：本系統**不包含任何題庫內容**。使用者需自行合法取得題庫（如官方練習題、授權教材題庫）並置於 `question_banks/` 目錄。請尊重智慧財產權，勿將受版權保護的題庫上傳至公開倉庫。
 
 ---
 
