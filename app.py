@@ -5,7 +5,7 @@ Flask 題庫系統：多認證、多題庫、歷史統計、回饋管理
 改进版 - 解决重复题目问题
 """
 
-from flask import send_from_directory, make_response, Flask, request, jsonify, render_template, Response, abort, send_file
+from flask import send_from_directory, make_response, Flask, request, jsonify, render_template, Response, abort, send_file, redirect
 import os, json, random, sqlite3, io, datetime, pathlib, csv, requests
 try:
     from flask_compress import Compress
@@ -15,15 +15,23 @@ except ImportError:
     _compress = False
 from collections import defaultdict, Counter
 import threading, time
+import hmac
 from maintenance_manager import MaintenanceManager
+from backend.services.catalog_service import catalog, CatalogError
+from backend.data_admin_api import catalog_admin_bp
 from backend.config import (
     load_system_settings, save_system_settings,
     load_unified_voice_config, save_unified_voice_config,
     get_default_unified_voice_config,
     update_unified_voice_usage,
     load_ai_config, save_ai_config,
+    load_translation_config, save_translation_config,
     load_exam_simulation_config, save_exam_simulation_config,
     get_version, update_version, increment_version
+)
+from backend.services.translation_service import (
+    translate_text as translate_text_with_config,
+    translate_engine,
 )
 from backend.services.picker import (
     rr_pick, rr_pick_single_domain, rr_pick_proportional,
@@ -47,18 +55,13 @@ if not ADMIN_TOKEN:
     print("[WARN] 未設定環境變數 ADMIN_TOKEN，使用開發用預設值（生產環境請務必設定）")
 HISTORY_FILE  = pathlib.Path("usage_history.json")
 VERSION_FILE  = pathlib.Path("VERSION")
+# 錯題筆記匯出目錄（Docker 部署會指向持久化磁碟，見 docker-compose.yml / entrypoint.sh）
+NOTES_DIR     = os.getenv("NOTES_DIR", ".")
+os.makedirs(NOTES_DIR, exist_ok=True)
 
-# ── 載入題庫 (僅掃描檔案) ────────────────────────────────
-BANKS, CERT_TO_BANKS = {}, {}
-BANK_CACHE = {}
-if os.path.isdir(QUESTION_DIR):
-    for fn in os.listdir(QUESTION_DIR):
-        if not fn.endswith(".json"):
-            continue
-        cert = fn.split("_", 1)[0].lower()      # 檔名前綴 = 認證
-        # BANKS[fn] = json.load(fp) # <-- 移除預載入
-        CERT_TO_BANKS.setdefault(cert, []).append(fn)
-print(f"[INFO] 已掃描到 {len(CERT_TO_BANKS)} 種認證的題庫")
+# ── 證照 / 題庫 / 題目 目錄 ──────────────────────────────
+# 題庫內容仍以 question_banks/*.json 為準；證照、題庫、題目索引、
+# 前台可見性、垃圾桶與審計統一由 catalog 管理（usage.db）。
 
 # ── SQLite: usage / wrong / feedback ───────────────────
 def get_db():
@@ -88,6 +91,10 @@ try: _init_cur.execute("ALTER TABLE feedback ADD COLUMN bank TEXT")
 except: pass
 _init_conn.commit()
 _init_conn.close()
+
+# ── 初始化 catalog（首次啟動會自動遷移：指派 _uid、建立索引、修復舊索引） ──
+_catalog_summary = catalog.init_catalog()
+print(f"[INFO] 證照/題庫目錄已就緒: {_catalog_summary}")
 
 class _ThreadSafeConnection:
     """Thread-safe wrapper: each thread gets its own connection."""
@@ -169,129 +176,30 @@ def _read_json_file(fpath: str):
         return None
 
 def sync_questions_to_db(force=False):
-    """將 JSON 題庫同步到 SQLite 資料庫"""
-    print("[INFO] 開始同步題庫到資料庫...")
-    start_time = time.time()
-    
-    if not os.path.isdir(QUESTION_DIR):
-        return
-
-    # 使用獨立的連接以確保執行緒安全
-    local_conn = sqlite3.connect(DB_PATH)
-    local_cur = local_conn.cursor()
-    
-    try:
-        # 獲取已存在題庫的最後更新時間與題數
-        local_cur.execute("SELECT bank, MAX(last_sync) FROM questions GROUP BY bank")
-        sync_history = {row[0]: row[1] for row in local_cur.fetchall()}
-        local_cur.execute("SELECT bank, COUNT(*) FROM questions GROUP BY bank")
-        db_counts = {row[0]: row[1] for row in local_cur.fetchall()}
-        
-        for fn in os.listdir(QUESTION_DIR):
-            if not fn.endswith(".json"):
-                continue
-            
-            fpath = os.path.join(QUESTION_DIR, fn)
-            file_mtime = datetime.datetime.fromtimestamp(os.path.getmtime(fpath)).isoformat()
-            cert = fn.split("_", 1)[0].lower()
-            
-            # 解析檔案以取得實際題數，用於檢查 DB 是否部分同步（遺漏題目）
-            try:
-                _file_questions = _read_json_file(fpath)
-                _file_count = len(_file_questions) if _file_questions else 0
-            except Exception:
-                _file_questions = None
-                _file_count = 0
-            
-            # 如果檔案未變動、已同步過，且 DB 題數與檔案一致，則跳過
-            if not force and fn in sync_history and fn in db_counts:
-                if sync_history[fn] >= file_mtime and db_counts[fn] == _file_count and _file_count > 0:
-                    continue
-            
-            print(f"[INFO] 正在同步變動題庫: {fn}")
-            try:
-                questions = _file_questions if _file_questions is not None else _read_json_file(fpath)
-                if questions:
-                    to_insert = []
-                    usage_init = []
-                    for q in questions:
-                        q = normalize_question(q)
-                        qid = str(q.get("題號", ""))
-                        if not qid: continue
-                        
-                        domain = str(q.get("領域", "1"))
-                        scenario = q.get("情境", "") or q.get("scenario", "")
-                        content = json.dumps(q, ensure_ascii=False)
-                        to_insert.append((qid, cert, fn, domain, scenario, content, file_mtime))
-                        usage_init.append((qid, 0))
-                    
-                    if to_insert:
-                        local_cur.executemany(
-                            "INSERT OR REPLACE INTO questions (qid, cert, bank, domain, scenario, content, last_sync) VALUES (?,?,?,?,?,?,?)",
-                            to_insert
-                        )
-                        # The JSON defines current questions; keep old usage and wrong-answer history.
-                        current_ids = {row[0] for row in to_insert}
-                        local_cur.execute("SELECT qid FROM questions WHERE bank = ?", (fn,))
-                        removed_ids = [(fn, qid) for (qid,) in local_cur.fetchall() if qid not in current_ids]
-                        local_cur.executemany("DELETE FROM questions WHERE bank = ? AND qid = ?", removed_ids)
-                        # 同時初始化 usage 和 wrong 表
-                        local_cur.executemany("INSERT OR IGNORE INTO usage (qid, cnt) VALUES (?, ?)", usage_init)
-                        local_cur.executemany("INSERT OR IGNORE INTO wrong (qid, wrong_cnt) VALUES (?, ?)", usage_init)
-                        local_conn.commit()
-                        BANK_CACHE.pop(fn, None)
-                        print(f"[INFO] 已同步 {fn}: {len(to_insert)} 題")
-            except Exception as e:
-                local_conn.rollback()
-                print(f"[ERROR] 同步 {fn} 失敗: {e}")
-    finally:
-        local_conn.close()
-            
-    print(f"[INFO] 題庫同步完成，耗時: {time.time() - start_time:.2f}秒")
-
-# 在背景啟動同步
-threading.Thread(target=sync_questions_to_db, daemon=True).start()
+    """相容舊呼叫：重建 catalog 索引（不再是 legacy questions 表同步）。"""
+    report = catalog.reconcile(force=force)
+    counts = {}
+    for fn in (report.get("added_banks") or []):
+        pass
+    print(f"[INFO] 題庫索引同步完成: 新增題庫 {report.get('added_banks')}, 失效 {report.get('invalid')}")
+    return counts
 
 # ── 小工具 (新增 get_bank) ───────────────────────────────
 from typing import Union
 
 def get_bank(bank_fname: str) -> Union[list, None]:
-    """動態載入並快取題庫 (優先從資料庫獲取)"""
-    if bank_fname in BANK_CACHE:
-        return BANK_CACHE[bank_fname]
-    
-    # 嘗試從資料庫獲取
-    try:
-        cur.execute("SELECT content FROM questions WHERE bank = ?", (bank_fname,))
-        rows = cur.fetchall()
-        if rows:
-            print(f"[INFO] 從資料庫載入題庫: {bank_fname} ({len(rows)} 題)")
-            questions = [json.loads(r[0]) for r in rows]
-            BANK_CACHE[bank_fname] = questions
-            return questions
-    except Exception as e:
-        print(f"[WARNING] 從資料庫載入題庫失敗，嘗試從檔案載入: {e}")
+    """取得題庫題目（僅前台可用：證照/題庫可見且未刪除、題目未隱藏、檔案可解析）。
+    內容來源為 question_banks/*.json，由 catalog 統一管理快取。"""
+    if not bank_fname:
+        return None
+    questions = catalog.get_bank(bank_fname, only_visible=True)
+    if questions is None:
+        return None
+    return questions
 
-    fpath = os.path.join(QUESTION_DIR, bank_fname)
-    if not os.path.exists(fpath):
-        return None
-        
-    print(f"[INFO] 首次從檔案載入題庫: {bank_fname}")
-    try:
-        questions = _read_json_file(fpath)
-        if questions is None:
-            raise ValueError("所有編碼均失敗")
-        BANK_CACHE[bank_fname] = questions
-        
-        # 檢查情境題數量
-        scenario_count = sum(1 for q in questions if q.get("情境"))
-        if scenario_count > 0:
-            print(f"[INFO] 題庫 {bank_fname} 包含 {scenario_count} 個情境題")
-        
-        return questions
-    except (json.JSONDecodeError, UnicodeDecodeError) as e:
-        print(f"[ERROR] 無法解析題庫檔案 {bank_fname}: {e}")
-        return None
+def get_public_bank(bank_fname: str) -> Union[list, None]:
+    """前台用：連不可見/已刪除/失效的題庫都直接回傳 None（供 API 回 404）。"""
+    return get_bank(bank_fname)
 
 def hide_answer(q:dict)->dict:
     q = normalize_question(q)
@@ -320,11 +228,22 @@ def record_history(bank_fname:str, stats:dict):
 # ── 管理員認證裝飾器 ─────────────────────────────
 from functools import wraps
 
+def admin_token_ok():
+    """讀取 Authorization / query / form / JSON body 的 token 並做定時安全比較。"""
+    token = (request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+             or request.args.get("token") or request.form.get("token") or "")
+    if not token:
+        data = request.get_json(silent=True)
+        if isinstance(data, dict) and data.get("token"):
+            token = str(data["token"]).strip()
+    if not token or not ADMIN_TOKEN:
+        return False
+    return hmac.compare_digest(str(token), str(ADMIN_TOKEN))
+
 def require_admin(f):
     @wraps(f)
     def decorated(*args, **kwargs):
-        token = request.headers.get("Authorization", "").removeprefix("Bearer ") or request.args.get("token") or request.form.get("token")
-        if token != ADMIN_TOKEN:
+        if not admin_token_ok():
             abort(403)
         return f(*args, **kwargs)
     return decorated
@@ -333,13 +252,18 @@ def require_admin(f):
 app=Flask(__name__,template_folder="templates")
 app.jinja_env.auto_reload = False
 if _compress: Compress(app)
+app.register_blueprint(catalog_admin_bp)
+
+@app.errorhandler(CatalogError)
+def _handle_catalog_error(e):
+    """catalog 業務錯誤統一轉成對應 HTTP 狀態碼（避免外洩成 500）。"""
+    return jsonify({"error": e.message, **e.extra}), e.status
 
 # ── Config route factory ────────────────────────────
 _CONFIG_ROUTES = [
     ('system_settings',       load_system_settings,       save_system_settings,       False),
     ('unified_voice_config',  load_unified_voice_config,  save_unified_voice_config,  False),
     ('ai_config',             load_ai_config,              save_ai_config,             False),
-    ('exam_simulation_config',load_exam_simulation_config,save_exam_simulation_config,False),
 ]
 
 def _register_config_routes():
@@ -360,6 +284,44 @@ def _register_config_routes():
             return jsonify({'error': '儲存失敗'}), 500
 
 _register_config_routes()
+
+# ── 仿真考試配置（來源：catalog 證照考試設定） ──────────
+@app.route('/exam_simulation_config', methods=['GET'])
+def get_exam_simulation_config_route():
+    """前台只取得可見證照的考試設定；管理員（含 token）可取得全部。"""
+    include_hidden = admin_token_ok()
+    return jsonify(catalog.get_exam_config(include_hidden=include_hidden))
+
+@app.route('/exam_simulation_config', methods=['POST'])
+@require_admin
+def save_exam_simulation_config_route():
+    data = request.get_json(silent=True)
+    try:
+        catalog.save_exam_config(data)
+        return jsonify({'status': 'success'})
+    except CatalogError as e:
+        return jsonify({'error': e.message, **e.extra}), e.status
+    except Exception as e:
+        print(f"[ERROR] 儲存仿真考試配置失敗: {e}")
+        return jsonify({'error': '儲存失敗'}), 500
+
+# 翻譯引擎設定含 API Key／Secret，讀寫都需要管理員權限
+@app.route('/translation_config', methods=['GET'])
+@require_admin
+def get_translation_config_route():
+    return jsonify(load_translation_config())
+
+@app.route('/translation_config', methods=['POST'])
+@require_admin
+def save_translation_config_route():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': '設定格式錯誤'}), 400
+    if 'engines' in data and not isinstance(data['engines'], list):
+        return jsonify({'error': 'engines 必須是陣列'}), 400
+    if save_translation_config(data):
+        return jsonify({'status': 'success'})
+    return jsonify({'error': '儲存失敗'}), 500
 
 @app.route('/version', methods=['GET'])
 def get_version_route():
@@ -500,24 +462,15 @@ def ai_explain():
             except Exception:
                 content_text = str(response_data)
             
-            # 自動回寫到題庫（若該題原本無詳解）
+            # 自動回寫到題庫（若該題原本無詳解），改走 catalog
             bank_fname = request.json.get('_bank', '')
             question_id = request.json.get('_qid', '')
-            if bank_fname and question_id:
+            question_uid = request.json.get('_uid', '')
+            if bank_fname and (question_id or question_uid):
                 try:
-                    path = os.path.join(QUESTION_DIR, bank_fname)
-                    if os.path.exists(path):
-                        with open(path, 'r', encoding='utf-8-sig') as f:
-                            qs = json.load(f)
-                        for q in qs:
-                            qid = str(q.get('題號', q.get('id', '')))
-                            if qid == question_id and not q.get('詳解', '').strip():
-                                q['詳解'] = content_text
-                                break
-                        with open(path, 'w', encoding='utf-8') as f:
-                            json.dump(qs, f, ensure_ascii=False, indent=2)
-                        BANK_CACHE.pop(bank_fname, None)
-                        print(f"[INFO] AI 解析已自動回寫至 {bank_fname} 題號 {question_id}")
+                    uid = catalog.resolve_uid(bank_fname, uid=question_uid, qid=question_id)
+                    catalog.update_explanation(bank_fname, content_text, uid=uid, only_if_empty=True)
+                    print(f"[INFO] AI 解析已自動回寫至 {bank_fname} uid {uid}")
                 except Exception as save_err:
                     print(f"[WARNING] 自動回寫失敗: {save_err}")
             
@@ -534,62 +487,99 @@ def ai_explain():
         return jsonify({'error': '不支援的服務類型'}), 400
 
 
+@app.route('/api/translate', methods=['POST'])
+def api_translate():
+    """後端翻譯代理：依 translation_config.json 的引擎順序逐一嘗試"""
+    data = request.get_json(silent=True) or {}
+    text = (data.get('text') or '').strip()
+    from_lang = (data.get('from') or 'auto').strip()
+    to_lang = (data.get('to') or 'zh-TW').strip()
+
+    if not text:
+        return jsonify({'error': '翻譯文字不能為空'}), 400
+
+    config = load_translation_config()
+    try:
+        result = translate_text_with_config(text, from_lang, to_lang, config)
+        return jsonify(result)
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    except RuntimeError as e:
+        attempts = getattr(e, 'attempts', [])
+        status = 429 if getattr(e, 'rate_limited', False) else 502
+        return jsonify({'error': str(e), 'attempts': attempts}), status
+    except Exception as e:
+        print(f"[ERROR] 翻譯代理失敗: {e}")
+        return jsonify({'error': f'翻譯代理失敗: {str(e)}'}), 500
+
+
+@app.route('/api/translate/test', methods=['POST'])
+@require_admin
+def api_translate_test():
+    """管理後台測試單一翻譯引擎（可測試未啟用的引擎）"""
+    data = request.get_json(silent=True) or {}
+    engine_id = (data.get('engine_id') or '').strip()
+    text = (data.get('text') or '').strip()
+    from_lang = (data.get('from') or 'auto').strip()
+    to_lang = (data.get('to') or 'zh-TW').strip()
+
+    if not engine_id:
+        return jsonify({'error': '缺少 engine_id'}), 400
+    if not text:
+        return jsonify({'error': '翻譯文字不能為空'}), 400
+
+    config = load_translation_config()
+    engines = config.get('engines') or []
+    engine = next((e for e in engines if e.get('id') == engine_id), None)
+    # 允許管理頁直接帶入尚未儲存的引擎設定做測試
+    override = data.get('engine')
+    if isinstance(override, dict):
+        engine = {**(engine or {}), **override, 'id': engine_id}
+    if not engine:
+        return jsonify({'error': f'找不到翻譯引擎: {engine_id}'}), 404
+
+    timeout = data.get('timeout') or config.get('timeout') or 10
+    started = time.time()
+    try:
+        translated = translate_engine(text, from_lang, to_lang, engine, engine_id, timeout)
+        return jsonify({
+            'translated': translated,
+            'engine': engine_id,
+            'engine_name': engine.get('name') or engine_id,
+            'engine_type': engine.get('type'),
+            'elapsed_ms': int((time.time() - started) * 1000),
+        })
+    except Exception as e:
+        return jsonify({'error': str(e), 'engine': engine_id}), 502
+
+
 @app.post('/api/save_explanation')
 @require_admin
 def save_explanation():
-    """將 AI 解析寫回題庫 JSON 的詳解欄位"""
-    data = request.json
+    """將 AI 解析寫回題庫 JSON 的詳解欄位（改走 catalog，統一快取與索引）"""
+    data = request.get_json(silent=True) or {}
     bank = data.get('bank')
     qid = data.get('qid')
+    uid = data.get('uid')
     explanation = data.get('explanation')
-    
-    if not all([bank, qid, explanation]):
-        return jsonify({'error': '缺少參數 bank/qid/explanation'}), 400
-    
-    path = os.path.join(QUESTION_DIR, bank)
-    if not os.path.exists(path):
-        return jsonify({'error': f'找不到題庫檔案: {bank}'}), 404
-    
+
+    if not explanation or (not uid and not (bank and qid)):
+        return jsonify({'error': '缺少參數 bank/qid/uid/explanation'}), 400
+
     try:
-        with open(path, 'r', encoding='utf-8-sig') as f:
-            qs = json.load(f)
+        uid = catalog.resolve_uid(bank, uid=uid, qid=qid)
+        result = catalog.update_explanation(bank or "", explanation, uid=uid)
+        try:
+            from performance_enhancer import performance_enhancer as pe
+            pe.clear_cache()
+        except Exception:
+            pass
+        return jsonify({'status': 'success', 'message': '解析已存回題庫', 'uid': uid, 'updated': result.get('updated')})
+    except CatalogError as e:
+        return jsonify({'error': e.message, **e.extra}), e.status
     except Exception as e:
-        return jsonify({'error': f'讀取題庫失敗: {e}'}), 500
-    
-    found = False
-    for q in qs:
-        if str(q.get('題號', q.get('id', ''))) == qid:
-            q['詳解'] = explanation  # 存結構化 JSON 字串
-            found = True
-            break
-    
-    if not found:
-        return jsonify({'error': f'找不到題號: {qid}'}), 404
-    
-    try:
-        with open(path, 'w', encoding='utf-8') as f:
-            json.dump(qs, f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        return jsonify({'error': f'寫入題庫失敗: {e}'}), 500
-    
-    # 清除快取
-    BANK_CACHE.pop(bank, None)
-    
-    # 同步更新資料庫
-    try:
-        cert = bank.split("_", 1)[0].lower()
-        domain_val = str(q.get("領域", "1"))
-        scenario = q.get("情境", "") or q.get("scenario", "")
-        content = json.dumps(q, ensure_ascii=False)
-        cur.execute(
-            "INSERT OR REPLACE INTO questions (qid, cert, bank, domain, scenario, content) VALUES (?,?,?,?,?,?)",
-            (qid, cert, bank, domain_val, scenario, content)
-        )
-        conn.commit()
-    except Exception as db_err:
-        print(f"[WARNING] 更新資料庫失敗: {db_err}")
-    
-    return jsonify({'status': 'success', 'message': '解析已存回題庫'})
+        print(f"[ERROR] 寫回解析失敗: {e}")
+        return jsonify({'error': str(e)}), 500
 
 def call_ai_api(service_config, prompt):
     """調用AI API"""
@@ -815,74 +805,41 @@ def home():
     return render_template("index.html", system_settings=system_settings)
 
 @app.get("/certs")
-def certs():  # 認證 => 領域數
+def certs():  # 前台：僅回傳可見且有可用題庫的證照（id、name、領域數）
     try:
-        # 優先從仿真考試配置載入認證與領域數
-        exam_config_data = load_exam_simulation_config()
-        exam_configs = exam_config_data.get('exam_configs', {})
-        
-        # 依照 order 排序認證
-        sorted_configs = sorted(
-            exam_configs.items(), 
-            key=lambda x: x[1].get('order', 999)
-        )
-        
-        # 建立結果陣列 (改用陣列以確保順序)
-        result_list = []
-        
-        # 取得所有有題庫的認證
-        available_certs = list(CERT_TO_BANKS.keys())
-        
-        # 先加入配置檔中的認證
-        for cert_id, config in sorted_configs:
-            if cert_id in available_certs:
-                result_list.append({
-                    "id": cert_id,
-                    "count": len(config.get('domains', {}))
-                })
-                available_certs.remove(cert_id)
-        
-        # 加入剩餘但在題庫中存在的認證（領域數從配置取得，無配置則預設 0）
-        for cert_id in sorted(available_certs):
-            result_list.append({
-                "id": cert_id,
-                "count": len(exam_configs.get(cert_id, {}).get('domains', {}))
-            })
-            
-        return jsonify(result_list)
+        return jsonify(catalog.list_certs_public())
     except Exception as e:
         print(f"[ERROR] 獲取認證清單失敗: {e}")
-        # 備援：傳回基本的陣列格式
-        fallback = [{"id": c, "count": 0} for c in sorted(CERT_TO_BANKS.keys())]
-        return jsonify(fallback)
+        return jsonify([])
 
 @app.route('/admin/edit_question')
 def edit_question_page():
-    """渲染題目修改頁面"""
-    return render_template("edit_question.html")
+    """舊題目修改頁已整併到證照與題庫管理頁，保留轉址避免既有連結失效。"""
+    params = {k: v for k, v in request.args.items() if k in ("bank", "qid", "cert", "token")}
+    from urllib.parse import urlencode
+    return redirect(f"/admin/question_banks?{urlencode(params)}", code=302)
 
 @app.get("/api/question")
+@require_admin
 def get_single_question():
-    """獲取單一題目詳情"""
-    cert = request.args.get("cert", "").lower()
+    """獲取單一題目詳情（管理用，含答案與詳解）。"""
     bank = request.args.get("bank", "")
     qid  = request.args.get("qid", "")
-    
-    if not cert or not bank or not qid:
+    uid  = request.args.get("uid", "")
+
+    if not bank and not uid:
         return jsonify({"error": "缺少必要參數"}), 400
-        
+
     try:
-        data = get_bank(bank)
-        if data is None:
-            return jsonify({"error": "找不到題庫檔案"}), 404
-            
-        # 尋找題目
-        question = next((q for q in data if str(q.get('題號', q.get('id', ''))) == qid), None)
-        
-        if question:
-            return jsonify(question)
-        else:
-            return jsonify({"error": "找不到指定題號的題目"}), 404
+        if uid:
+            rec = catalog.get_question_admin(uid)
+            return jsonify(rec.get("question") or {})
+        try:
+            uid = catalog.resolve_uid(bank, qid=qid)
+        except CatalogError as e:
+            return jsonify({"error": e.message, **e.extra}), e.status
+        rec = catalog.get_question_admin(uid)
+        return jsonify(rec.get("question") or {})
     except Exception as e:
         print(f"[ERROR] 獲取題目詳情失敗: {e}")
         return jsonify({"error": str(e)}), 500
@@ -890,134 +847,60 @@ def get_single_question():
 @app.post("/api/save_question")
 @require_admin
 def save_question():
-        
-    data_req = request.json
+    """相容舊版題目編輯：改走 catalog（uid 優先，其次 bank+qid）。"""
+    data_req = request.get_json(silent=True) or {}
     bank = data_req.get("bank")
     qid  = data_req.get("qid")
+    uid  = data_req.get("uid") or (data_req.get("question") or {}).get("_uid")
     updated_q = data_req.get("question")
-    
-    if not bank or not qid or not updated_q:
-        return jsonify({"error": "缺少必要資料"}), 400
-        
-    path = os.path.join(QUESTION_DIR, bank)
-    if not os.path.exists(path):
-        return jsonify({"error": "找不到題庫檔案"}), 404
-        
-    try:
-        # 在寫入前執行自動備份
-        try:
-            maintenance_mgr.auto_backup(tag=f"web_edit_{bank}")
-        except Exception as backup_err:
-            print(f"[WARNING] 自動備份失敗，但繼續執行儲存: {backup_err}")
 
-        # 載入所有題目 (不使用 get_bank 以免拿到快取且方便寫回)
-        # 這裡借用 get_bank 的多編碼邏輯，但為了寫入，我們統一用 utf-8
-        with open(path, 'r', encoding='utf-8-sig') as f:
-            data = json.load(f)
-        
-        # 尋找並更新題目
-        found = False
-        for i, q in enumerate(data):
-            if str(q.get('題號', q.get('id', ''))) == qid:
-                data[i].update(updated_q)
-                found = True
-                break
-        
-        if not found:
-            return jsonify({"error": "找不到指定題目"}), 404
-            
-        # 寫回檔案 (保持格式)
-        with open(path, 'w', encoding='utf-8') as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-            
-        # 清除快取
-        if bank in BANK_CACHE:
-            del BANK_CACHE[bank]
-            
-        # 同步更新到資料庫
+    if not updated_q or (not uid and not (bank and qid)):
+        return jsonify({"error": "缺少必要資料"}), 400
+
+    try:
+        uid = catalog.resolve_uid(bank, uid=uid, qid=qid)
+        result = catalog.update_question(uid, updated_q)
         try:
-            cert = bank.split("_", 1)[0].lower()
-            domain = str(updated_q.get("領域", "1"))
-            scenario = updated_q.get("情境", "") or updated_q.get("scenario", "")
-            content = json.dumps(updated_q, ensure_ascii=False)
-            cur.execute(
-                "INSERT OR REPLACE INTO questions (qid, cert, bank, domain, scenario, content) VALUES (?,?,?,?,?,?)",
-                (qid, cert, bank, domain, scenario, content)
-            )
-            conn.commit()
-            print(f"[INFO] 已同步更新資料庫中的題目: {qid}")
-            
-            # 清除性能增強器的快取
-            try:
-                from performance_enhancer import performance_enhancer as pe
-                pe.clear_cache()
-                print(f"[INFO] 已清除性能增強器與 BANK_CACHE 快取")
-            except Exception as pe_err:
-                print(f"[WARNING] 清除快取失敗: {pe_err}")
-        except Exception as db_err:
-            print(f"[WARNING] 更新資料庫題目失敗: {db_err}")
-            
-        return jsonify({"status": "success", "message": "題目已成功儲存"})
+            from performance_enhancer import performance_enhancer as pe
+            pe.clear_cache()
+        except Exception as pe_err:
+            print(f"[WARNING] 清除快取失敗: {pe_err}")
+        return jsonify({"status": "success", "message": "題目已成功儲存", "uid": result["uid"], "qid": result["qid"]})
+    except CatalogError as e:
+        return jsonify({"error": e.message, **e.extra}), e.status
     except Exception as e:
         print(f"[ERROR] 儲存題目失敗: {e}")
         return jsonify({"error": str(e)}), 500
 
 @app.get("/banks")
 def banks():
-    return jsonify(CERT_TO_BANKS.get(request.args.get("cert","").lower(), []))
+    return jsonify(catalog.list_banks_public(request.args.get("cert", "")))
 
 @app.get("/questions")
 def questions():
-    # 載入仿真考試配置
-    exam_config = load_exam_simulation_config().get('exam_configs', {})
-    
-    # 添加仿真模式處理
+    # 仿真考試配置（來源：catalog 證照考試設定）
+    exam_config = catalog.get_exam_config().get('exam_configs', {})
+
     simulation_mode = request.args.get("simulation_mode") == "1"
-    
-    if simulation_mode:
-        print("[INFO] 檢測到仿真模式請求")
-        # 獲取認證名稱（從bank參數推斷）
-        bank = request.args.get("bank", "")
-        cert_name = bank.upper() if bank else ""
-        
-        print(f"[DEBUG] 可用的仿真配置: {list(exam_config.keys())}")
-        
-        # 檢查是否有對應的仿真配置
-        if cert_name in exam_config:
-            config = exam_config[cert_name]
-            simulation_count = config.get('question_count', 50)
-            
-            print(f"[INFO] 仿真模式 - 認證: {cert_name}, 配置題數: {simulation_count}")
-            
-            # 直接修改參數處理
-            original_count = request.args.get("count", "10")
-            print(f"[INFO] 題數覆蓋: {original_count} → {simulation_count}")
-        else:
-            print(f"[WARNING] 找不到認證 {cert_name} 的仿真配置，可用配置: {list(exam_config.keys())}")
+    cert_name = ""
+
     try:
         print(f"[DEBUG] 收到請求參數: {dict(request.args)}")
         bank_name = request.args.get("bank")
-        
-        # 優先從資料庫獲取題目元數據
-        cur.execute("SELECT qid, domain, scenario FROM questions WHERE bank = ?", (bank_name,))
-        rows = cur.fetchall()
-        
-        use_db = False
-        if rows:
-            print(f"[INFO] 從資料庫獲取題庫元數據: {bank_name} ({len(rows)} 題)")
-            qs = [{"題號": r[0], "領域": r[1], "情境": r[2]} for r in rows]
-            use_db = True
-        else:
-            print(f"[INFO] 資料庫無此題庫，回退到檔案載入: {bank_name}")
-            qs = get_bank(bank_name)
-            
-        if qs is None: return jsonify({"error": f"Bank '{bank_name}' not found"}), 400
-        
-        # 處理仿真模式的題數覆蓋
+
+        # 前台只能取得：可見證照下、可見、未刪除、可解析的題庫
+        qs = get_bank(bank_name)
+        if qs is None:
+            return jsonify({"error": f"Bank '{bank_name}' not found"}), 404
+
+        rec = catalog.get_bank_record(bank_name) or {}
+        cert_name = str(rec.get("cert_id", "")).lower()
+
+        # 仿真模式：以證照考試設定覆蓋題數
         if simulation_mode and cert_name in exam_config:
             config = exam_config[cert_name]
+            print(f"[INFO] 仿真模式 - 證照: {cert_name}, 配置題數: {config.get('question_count')}")
             count = config.get('question_count', 10)
-            print(f"[INFO] 仿真模式使用配置題數: {count}")
         else:
             count = int(request.args.get("count", 10))
         domains = [str(x) for x in request.args.get("domains","").split(",") if x.isdigit()]
@@ -1056,23 +939,19 @@ def questions():
     
     try:
         # 選題
-        picked_ids = rr_pick([str(q.get("題號")) for q in qs], count, qs, ratios=ratios if ratios else None, is_simulation_mode=is_simulation_mode, db_cursor=cur, db_conn=conn)
+        picked_ids = rr_pick([str(q.get("題號")) for q in qs], count, qs, ratios=ratios if ratios else None, is_simulation_mode=is_simulation_mode, db_cursor=cur, db_conn=conn, bank_name=bank_name)
         
-        # 根據選中的 ID 獲取完整題目內容
-        if use_db:
-            placeholders = ",".join("?" * len(picked_ids))
-            cur.execute(f"SELECT content FROM questions WHERE qid IN ({placeholders})", tuple(picked_ids))
-            rows = cur.fetchall()
-            # 注意：資料庫查詢結果順序不一定與 picked_ids 相同，需要重新排序
-            db_content = {str(json.loads(r[0]).get("題號")): json.loads(r[0]) for r in rows}
-            chosen = []
-            for pid in picked_ids:
-                if pid in db_content:
-                    q_data = db_content[pid]
-                    q_data['source'] = bank_name
-                    chosen.append(q_data)
-        else:
-            chosen=[{**next(q for q in qs if str(q.get("題號"))==pid), 'source': bank_name} for pid in picked_ids]
+        # 題目內容一律以題庫檔（catalog 快取）為準，不再讀 legacy questions 表，
+        # 避免不同題庫相同題號互相覆蓋內容。
+        by_qid = {}
+        for q in qs:
+            if isinstance(q, dict):
+                by_qid.setdefault(str(q.get("題號")), q)
+        chosen = []
+        for pid in picked_ids:
+            q = by_qid.get(str(pid))
+            if q is not None:
+                chosen.append({**q, 'source': bank_name})
         
         # 檢測情境題組並標記
         scenario_groups = detect_scenario_groups(chosen)
@@ -1284,12 +1163,12 @@ def get_stats():
         placeholders = ",".join("?" * len(all_qids))
         cur.execute(f"""
             SELECT qid, correct, total FROM (
-                SELECT qid, 
+                SELECT question_id AS qid,
                        SUM(CASE WHEN status = 'correct' THEN 1 ELSE 0 END) as correct,
                        COUNT(*) as total
-                FROM question_usage 
-                WHERE qid IN ({placeholders}) AND source = ?
-                GROUP BY qid
+                FROM question_usage
+                WHERE question_id IN ({placeholders}) AND source = ?
+                GROUP BY question_id
             )
         """, tuple(all_qids) + (bank,))
         
@@ -1370,10 +1249,20 @@ def ai_admin():
     """AI功能管理頁面"""
     return render_template("ai_admin.html")
 
+@app.get("/admin/translation")
+def translation_admin():
+    """翻譯引擎管理頁面"""
+    return render_template("translation_admin.html")
+
 @app.get("/admin/exam_simulation")
 def exam_simulation_admin():
     """仿真考試配置管理頁面"""
     return render_template("exam_simulation_admin.html")
+
+@app.get("/admin/question_banks")
+def question_bank_admin_page():
+    """證照與題庫管理頁面（新增/修改/刪除、前台隱藏、題目管理）"""
+    return render_template("admin_question_banks.html")
 
 @app.get("/admin/feedback")
 def fb_json():
@@ -1393,7 +1282,7 @@ def fb_csv():
 @app.post('/admin/reload_templates')
 @require_admin
 def admin_reload_templates():
-    if request.args.get('token') != ADMIN_TOKEN:
+    if not admin_token_ok():
         abort(403)
     try:
         app.jinja_env.cache.clear()
@@ -1404,10 +1293,13 @@ def admin_reload_templates():
 @app.post('/admin/clear_bank_cache')
 @require_admin
 def admin_clear_bank_cache():
-    if request.args.get('token') != ADMIN_TOKEN:
-        abort(403)
     try:
-        BANK_CACHE.clear()
+        catalog.clear_cache()
+        try:
+            from performance_enhancer import performance_enhancer as pe
+            pe.clear_cache()
+        except Exception:
+            pass
         return jsonify({"status":"success","message":"題庫快取已清除"})
     except Exception as e:
         return jsonify({"status":"error","message":str(e)}), 500
@@ -1415,23 +1307,20 @@ def admin_clear_bank_cache():
 @app.post('/admin/sync')
 @require_admin
 def admin_sync():
-    if request.args.get('token') != ADMIN_TOKEN:
-        abort(403)
     try:
         force = request.args.get('force') == '1'
-        sync_questions_to_db(force=force)
-        # 同步後回報各題庫題數
-        cur.execute("SELECT bank, COUNT(*) FROM questions GROUP BY bank")
-        counts = {row[0]: row[1] for row in cur.fetchall()}
-        return jsonify({"status":"success","message":"題庫已同步","force":force,"counts":counts})
+        report = catalog.reconcile(force=force)
+        counts = {}
+        for rec in catalog.list_banks_admin():
+            counts[rec["filename"]] = rec.get("question_count")
+        return jsonify({"status":"success","message":"題庫已同步","force":force,"counts":counts,
+                        "added_banks": report.get("added_banks"), "invalid": report.get("invalid")})
     except Exception as e:
         return jsonify({"status":"error","message":str(e)}), 500
 
 @app.post('/admin/restart')
 @require_admin
 def admin_restart():
-    if request.args.get('token') != ADMIN_TOKEN:
-        abort(403)
     # 先回應前端，再延遲退出，由外部進程管理器拉起
     def _delayed_exit():
         time.sleep(1.0)
@@ -1789,7 +1678,8 @@ def process_complete_wrong_notes(wrong_questions, cert, bank, domains, include_a
 def download_notes(filename):
     """下載錯題筆記檔案"""
     try:
-        return send_from_directory(os.path.dirname(__file__), filename, as_attachment=True, download_name=filename)
+        safe_name = os.path.basename(filename)
+        return send_from_directory(NOTES_DIR, safe_name, as_attachment=True, download_name=safe_name)
     except Exception as e:
         return f"下載失敗: {str(e)}", 404
 
@@ -1811,12 +1701,11 @@ def get_wrong_questions_from_db(cert=None, bank=None, domains=None):
             wrong_stats[qid] = wrong_cnt
         
         # 從題庫中獲取完整題目資料
-        # 確保載入所有題庫
-        for cert_name, bank_list in CERT_TO_BANKS.items():
-            for bank_name in bank_list:
-                # 如果指定了認證或題庫，進行過濾
-                if cert and not bank_name.lower().startswith(cert.lower()):
-                    continue
+        # 只掃描前台可見的證照與題庫（隐藏/刪除/失效題庫不列入錯題筆記）
+        cert_ids = [cert] if cert else [c["id"] for c in catalog.list_certs_public()]
+        for cert_id in cert_ids:
+            for bank_name in catalog.list_banks_public(cert_id):
+                # 如果指定了題庫，進行過濾
                 if bank and bank_name != bank:
                     continue
                 
@@ -2407,7 +2296,9 @@ def export_notes_to_html(notes_data, filename):
         with app.app_context():
             html_content = render_template("wrong_notes.html", data=notes_data)
         
-        with open(filename, 'w', encoding='utf-8') as f:
+        os.makedirs(NOTES_DIR, exist_ok=True)
+        out_path = os.path.join(NOTES_DIR, os.path.basename(filename))
+        with open(out_path, 'w', encoding='utf-8') as f:
             f.write(html_content)
         return True
     except Exception as e:

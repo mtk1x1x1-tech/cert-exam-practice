@@ -1,0 +1,92 @@
+{
+  "global_settings": {
+    "pitch": 1,
+    "rate": 0.6,
+    "volume": 1
+  },
+  "services": {
+    "azure_tts": {
+      "api_key": "",
+      "cost": "免費試用",
+      "description": "Azure 認知服務提供的TTS，每月500,000字符免費額度",
+      "enabled": false,
+      "last_reset": "",
+      "monthly_limit": 500000,
+      "name": "Azure Cognitive Services",
+      "quality": "高",
+      "region": "eastus",
+      "type": "free_trial",
+      "used_this_month": 0,
+      "voices": {
+        "en": "en-US-AriaNeural",
+        "zh": "zh-TW-HsiaoChenNeural"
+      }
+    },
+    "browser_tts": {
+      "cost": "免費",
+      "description": "使用瀏覽器內建的語音合成功能，完全免費且無使用限制",
+      "enabled": true,
+      "name": "瀏覽器內建語音",
+      "quality": "中等",
+      "type": "browser",
+      "voices": {
+        "en": "Microsoft Mark - English (United States)",
+        "zh": "Microsoft Hanhan - Chinese (Traditional, Taiwan)"
+      }
+    },
+    "edge_tts": {
+      "cost": "免費",
+      "daily_limit": 10000,
+      "description": "Microsoft Edge 提供的免費TTS服務，每日10,000字符限制",
+      "enabled": true,
+      "last_reset": "",
+      "name": "Microsoft Edge TTS",
+      "quality": "高",
+      "type": "free",
+      "used_today": 37,
+      "voices": {
+        "en": "en-US-AriaNeural",
+        "zh": "zh-TW-HsiaoChenNeural"
+      }
+    },
+    "elevenlabs_tts": {
+      "api_key": "",
+      "cost": "免費試用",
+      "description": "ElevenLabs AI 語音合成，每月10,000字符免費額度，AI生成語音品質最高",
+      "enabled": true,
+      "last_reset": "2025-07",
+      "monthly_limit": 10000,
+      "name": "ElevenLabs AI Voice",
+      "quality": "最高",
+      "type": "free_trial",
+      "used_this_month": 756,
+      "voices": {
+        "en": "21m00Tcm4TlvDq8ikWAM",
+        "zh": "pNInz6obpgDQGcFmaJgB"
+      }
+    },
+    "google_tts": {
+      "api_key": "",
+      "cost": "免費試用",
+      "description": "Google Cloud 提供的TTS服務，每月4,000,000字符免費額度",
+      "enabled": true,
+      "last_reset": "2025-07",
+      "monthly_limit": 4000000,
+      "name": "Google Cloud TTS",
+      "quality": "高",
+      "type": "free_trial",
+      "used_this_month": 565,
+      "voices": {
+        "en": "en-US-Standard-B",
+        "zh": "cmn-TW-Standard-C"
+      }
+    }
+  },
+  "voice_priority": [
+    "google_tts",
+    "edge_tts",
+    "browser_tts",
+    "elevenlabs_tts",
+    "azure_tts"
+  ]
+}

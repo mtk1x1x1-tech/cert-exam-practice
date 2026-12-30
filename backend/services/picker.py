@@ -3,10 +3,11 @@
 """
 選題演算法模組 — Round-Robin 選題、比例分配、情境題組偵測
 """
-import os, json, random
+import os, json, random, threading
 from collections import defaultdict, Counter
 
 QUESTION_DIR = os.getenv("QUESTION_DIR", "./question_banks")
+_stats_lock = threading.Lock()
 
 # ═══════════════════════════════════════════════════════════
 # 統計檔案輔助
@@ -79,13 +80,14 @@ def rr_pick_single_domain(ids, n, bank_name=None):
             if qid not in selected_set:
                 selected.append(qid)
                 selected_set.add(qid)
-    if selected:
-        stats_data = load_stats(bank_name)
-        for qid in selected:
-            record = stats_data.get(qid, {"cnt": 0, "wrong": 0})
-            record["cnt"] += 1
-            stats_data[qid] = record
-        save_stats(bank_name, stats_data)
+    if selected and bank_name:
+        with _stats_lock:
+            stats_data = load_stats(bank_name)
+            for qid in selected:
+                record = stats_data.get(qid, {"cnt": 0, "wrong": 0})
+                record["cnt"] = record.get("cnt", 0) + 1
+                stats_data[qid] = record
+            save_stats(bank_name, stats_data)
     if len(selected) != len(set(selected)):
         selected = list(dict.fromkeys(selected))
     return selected[:n]
@@ -94,7 +96,7 @@ def rr_pick_single_domain(ids, n, bank_name=None):
 # 按比例選題
 # ═══════════════════════════════════════════════════════════
 
-def rr_pick_proportional(ids, n, questions_data, ratios, is_simulation_mode=False, db_cursor=None, db_conn=None):
+def rr_pick_proportional(ids, n, questions_data, ratios, is_simulation_mode=False, db_cursor=None, db_conn=None, bank_name=None):
     if not ids or n <= 0 or not ratios:
         return []
     domain_groups = defaultdict(list)
@@ -126,7 +128,7 @@ def rr_pick_proportional(ids, n, questions_data, ratios, is_simulation_mode=Fals
             random.shuffle(domain_qids)
             picked_for_domain = domain_qids[:count]
         else:
-            picked_for_domain = rr_pick_single_domain(domain_qids, count)
+            picked_for_domain = rr_pick_single_domain(domain_qids, count, bank_name)
         for qid in picked_for_domain:
             if qid not in selected_set:
                 selected.append(qid)
@@ -139,7 +141,7 @@ def rr_pick_proportional(ids, n, questions_data, ratios, is_simulation_mode=Fals
                 random.shuffle(remaining_qids)
                 additional_picks = remaining_qids[:remaining_needed]
             else:
-                additional_picks = rr_pick_single_domain(remaining_qids, remaining_needed)
+                additional_picks = rr_pick_single_domain(remaining_qids, remaining_needed, bank_name)
             selected.extend(additional_picks)
     random.shuffle(selected)
     if not is_simulation_mode:
@@ -213,7 +215,7 @@ def expand_scenario_questions(selected_qids, all_questions):
 # 主選題函式
 # ═══════════════════════════════════════════════════════════
 
-def rr_pick(ids, n, questions_data=None, ratios=None, is_simulation_mode=False, db_cursor=None, db_conn=None):
+def rr_pick(ids, n, questions_data=None, ratios=None, is_simulation_mode=False, db_cursor=None, db_conn=None, bank_name=None):
     if not ids or n <= 0:
         return []
     unique_ids = list(dict.fromkeys(ids))
@@ -221,7 +223,7 @@ def rr_pick(ids, n, questions_data=None, ratios=None, is_simulation_mode=False, 
         ids = unique_ids
     if questions_data:
         if ratios:
-            selected = rr_pick_proportional(ids, n, questions_data, ratios, is_simulation_mode, db_cursor, db_conn)
+            selected = rr_pick_proportional(ids, n, questions_data, ratios, is_simulation_mode, db_cursor, db_conn, bank_name)
         else:
             domains = set()
             for qid in ids:
@@ -231,13 +233,13 @@ def rr_pick(ids, n, questions_data=None, ratios=None, is_simulation_mode=False, 
             if len(domains) > 1:
                 num_domains = len(domains)
                 equal_ratios = {domain: 100.0 / num_domains for domain in domains}
-                selected = rr_pick_proportional(ids, n, questions_data, equal_ratios, is_simulation_mode, db_cursor, db_conn)
+                selected = rr_pick_proportional(ids, n, questions_data, equal_ratios, is_simulation_mode, db_cursor, db_conn, bank_name)
             else:
                 if is_simulation_mode:
                     random.shuffle(ids)
                     selected = ids[:n]
                 else:
-                    selected = rr_pick_single_domain(ids, n)
+                    selected = rr_pick_single_domain(ids, n, bank_name)
         expanded_selected = expand_scenario_questions(selected, questions_data)
         result = expanded_selected
     else:
@@ -245,7 +247,7 @@ def rr_pick(ids, n, questions_data=None, ratios=None, is_simulation_mode=False, 
             random.shuffle(ids)
             result = ids[:n]
         else:
-            result = rr_pick_single_domain(ids, n)
+            result = rr_pick_single_domain(ids, n, bank_name)
     if len(result) != len(set(result)):
         result = list(dict.fromkeys(result))
     return result

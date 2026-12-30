@@ -1,0 +1,68 @@
+{
+  "enabled": true,
+  "timeout": 10,
+  "cache_max": 2000,
+  "rate_limit_cooldown": 60,
+  "engines": [
+    {
+      "id": "mymemory",
+      "name": "MyMemory（免費）",
+      "type": "mymemory",
+      "enabled": true,
+      "url": "https://api.mymemory.translated.net/get",
+      "api_key": ""
+    },
+    {
+      "id": "google_free",
+      "name": "Google 免費端點",
+      "type": "google_free",
+      "enabled": true,
+      "url": "https://translate.googleapis.com/translate_a/single",
+      "api_key": ""
+    },
+    {
+      "id": "bing",
+      "name": "Bing 翻譯",
+      "type": "bing",
+      "enabled": true,
+      "url": "https://api.cognitive.microsofttranslator.com/translate",
+      "api_key": "",
+      "region": ""
+    },
+    {
+      "id": "tencent_hy",
+      "name": "騰訊翻譯（混元／免 Key）",
+      "type": "tencent_hunyuan",
+      "enabled": true,
+      "url": "https://hunyuan.tencentcloudapi.com",
+      "free_url": "https://transmart.qq.com/api/imt",
+      "secret_id": "",
+      "secret_key": "",
+      "region": "ap-guangzhou",
+      "model": "hunyuan-lite",
+      "prompt": ""
+    },
+    {
+      "id": "tencent_tmt",
+      "name": "騰訊雲 TMT 翻譯",
+      "type": "tencent_tmt",
+      "enabled": false,
+      "url": "https://tmt.tencentcloudapi.com",
+      "free_url": "https://transmart.qq.com/api/imt",
+      "secret_id": "",
+      "secret_key": "",
+      "region": "ap-guangzhou",
+      "project_id": 0
+    },
+    {
+      "id": "llm",
+      "name": "自訂 LLM 翻譯",
+      "type": "llm",
+      "enabled": false,
+      "url": "http://localhost:1234/v1/chat/completions",
+      "api_key": "",
+      "model": "",
+      "prompt": ""
+    }
+  ]
+}

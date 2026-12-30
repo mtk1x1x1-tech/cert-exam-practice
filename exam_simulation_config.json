@@ -1,18 +1,5 @@
 {
   "exam_configs": {
-    "ceh": {
-      "domains": {
-        "1": {
-          "description": "Ethical Hacking Fundamentals",
-          "name": "Ethical Hacking",
-          "percentage": 100
-        }
-      },
-      "name": "CEH 道德駭客認證",
-      "order": 2,
-      "time_limit": 240,
-      "total_questions": 125
-    },
     "cisa": {
       "domains": {
         "1": {
@@ -46,33 +33,18 @@
       "time_limit": 240,
       "total_questions": 150
     },
-    "cism": {
+    "ceh": {
       "domains": {
         "1": {
-          "description": "Enterprise Governance、Information Security Strategy",
-          "name": "資訊安全治理",
-          "percentage": 17
-        },
-        "2": {
-          "description": "Information Security Risk Assessment、Information Security Risk Response",
-          "name": "資訊安全風險管理",
-          "percentage": 20
-        },
-        "3": {
-          "description": "Information Security Program Development、Information Security Program Management",
-          "name": "資訊安全計劃",
-          "percentage": 33
-        },
-        "4": {
-          "description": "Incident Management Readiness、Incident Management Operations",
-          "name": "事故管理",
-          "percentage": 30
+          "description": "Ethical Hacking Fundamentals",
+          "name": "Ethical Hacking",
+          "percentage": 100
         }
       },
-      "name": "CISM 認證信息安全經理",
-      "order": 4,
+      "name": "CEH 道德駭客認證",
+      "order": 2,
       "time_limit": 240,
-      "total_questions": 150
+      "total_questions": 125
     },
     "cissp": {
       "domains": {
@@ -122,6 +94,34 @@
       "time_limit": 180,
       "total_questions": 125
     },
+    "cism": {
+      "domains": {
+        "1": {
+          "description": "Enterprise Governance、Information Security Strategy",
+          "name": "資訊安全治理",
+          "percentage": 17
+        },
+        "2": {
+          "description": "Information Security Risk Assessment、Information Security Risk Response",
+          "name": "資訊安全風險管理",
+          "percentage": 20
+        },
+        "3": {
+          "description": "Information Security Program Development、Information Security Program Management",
+          "name": "資訊安全計劃",
+          "percentage": 33
+        },
+        "4": {
+          "description": "Incident Management Readiness、Incident Management Operations",
+          "name": "事故管理",
+          "percentage": 30
+        }
+      },
+      "name": "CISM 認證信息安全經理",
+      "order": 4,
+      "time_limit": 240,
+      "total_questions": 150
+    },
     "ecih": {
       "domains": {
         "1": {
@@ -162,6 +162,11 @@
       "order": 6,
       "time_limit": 90,
       "total_questions": 65
+    },
+    "test": {
+      "name": "TEST",
+      "order": 7,
+      "domains": {}
     }
   }
 }

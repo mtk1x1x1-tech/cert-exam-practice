@@ -11,6 +11,7 @@ UNIFIED_VOICE_CONFIG_FILE = 'unified_voice_config.json'
 SYSTEM_SETTINGS_FILE = 'system_settings.json'
 AI_CONFIG_FILE = 'ai_config.json'
 EXAM_SIMULATION_CONFIG_FILE = 'exam_simulation_config.json'
+TRANSLATION_CONFIG_FILE = 'translation_config.json'
 VERSION_FILE = pathlib.Path("VERSION")
 
 # ═══════════════════════════════════════════════════════════
@@ -196,6 +197,85 @@ load_ai_config, save_ai_config = _make_json_config(
             "popup_window": {"width": 800, "height": 700, "features": "scrollbars=yes,resizable=yes"}
         }
     }
+)
+
+# ═══════════════════════════════════════════════════════════
+# 翻譯引擎設定 (translation_config.json)
+# ═══════════════════════════════════════════════════════════
+
+def get_default_translation_config():
+    return {
+        "enabled": True,
+        "timeout": 10,
+        "cache_max": 2000,
+        "rate_limit_cooldown": 60,
+        "engines": [
+            {
+                "id": "mymemory",
+                "name": "MyMemory（免費）",
+                "type": "mymemory",
+                "enabled": True,
+                "url": "https://api.mymemory.translated.net/get",
+                "api_key": ""
+            },
+            {
+                "id": "google_free",
+                "name": "Google 免費端點",
+                "type": "google_free",
+                "enabled": True,
+                "url": "https://translate.googleapis.com/translate_a/single",
+                "api_key": ""
+            },
+            {
+                "id": "bing",
+                "name": "Bing 翻譯",
+                "type": "bing",
+                "enabled": True,
+                "url": "https://api.cognitive.microsofttranslator.com/translate",
+                "api_key": "",
+                "region": ""
+            },
+            {
+                "id": "tencent_hy",
+                "name": "騰訊翻譯（混元／免 Key）",
+                "type": "tencent_hunyuan",
+                "enabled": True,
+                "url": "https://hunyuan.tencentcloudapi.com",
+                "free_url": "https://transmart.qq.com/api/imt",
+                "secret_id": "",
+                "secret_key": "",
+                "region": "ap-guangzhou",
+                "model": "hunyuan-lite",
+                "prompt": ""
+            },
+            {
+                "id": "tencent_tmt",
+                "name": "騰訊雲 TMT 翻譯",
+                "type": "tencent_tmt",
+                "enabled": False,
+                "url": "https://tmt.tencentcloudapi.com",
+                "free_url": "https://transmart.qq.com/api/imt",
+                "secret_id": "",
+                "secret_key": "",
+                "region": "ap-guangzhou",
+                "project_id": 0
+            },
+            {
+                "id": "llm",
+                "name": "自訂 LLM 翻譯",
+                "type": "llm",
+                "enabled": False,
+                "url": "http://localhost:1234/v1/chat/completions",
+                "api_key": "",
+                "model": "",
+                "prompt": ""
+            }
+        ]
+    }
+
+load_translation_config, save_translation_config = _make_json_config(
+    TRANSLATION_CONFIG_FILE,
+    get_default=get_default_translation_config
 )
 
 # ═══════════════════════════════════════════════════════════

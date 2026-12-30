@@ -205,7 +205,7 @@
             state.certs[item.id] = item.count;
         });
         const certSel = $('#cert');
-        certSel.innerHTML = '<option value="">（請選擇）</option>' + data.map(item => `<option value="${item.id}">${item.id.toUpperCase()}</option>`).join('');
+        certSel.innerHTML = '<option value="">（請選擇）</option>' + data.map(item => `<option value="${item.id}">${item.name || item.id.toUpperCase()}</option>`).join('');
         setHint('已載入認證');
       } catch (e) { setHint('載入認證失敗'); log(e); }
     }

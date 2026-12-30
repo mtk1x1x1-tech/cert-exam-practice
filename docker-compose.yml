@@ -7,15 +7,20 @@ services:
     ports:
       - "5000:5005"
     volumes:
-      # 題庫目錄（主機若無此目錄請先建立，否則 Docker 會掛空目錄覆蓋映像）
-      - ./question_banks:/app/question_banks
-      # 資料庫與歷史紀錄持久化
-      - ./data:/app/data
+      # 題庫：沿用既有挂載方式（host 上的 question_banks 直接对应容器 /app/question_banks）
+      # 若要把題庫也移到另一颗硬碟，设 QUESTION_BANKS_DIR=/mnt/<資料碟>/cert-exam/question_banks
+      - ${QUESTION_BANKS_DIR:-./question_banks}:/app/question_banks
+      # 持久化目录：usage.db、各设定 JSON、backups、产生的错题笔记
+      # 在 docker01 上设 DATA_ROOT=/mnt/<資料碟>/cert-exam（见 .env.example）
+      - ${DATA_ROOT:-./persist}:/app/persist
     environment:
       - FLASK_ENV=production
       - PYTHONUNBUFFERED=1
       - ADMIN_TOKEN=${ADMIN_TOKEN:-admin}
-      # TTS API Keys (優先於 JSON 設定檔中的值)
+      # 持久化路径（由 entrypoint.sh 建目录并指向 persist）
+      - USAGE_DB=/app/persist/usage.db
+      - NOTES_DIR=/app/persist/notes
+      # TTS API Keys (可改用 JSON 設定)
       - TTS_GOOGLE_API_KEY=${TTS_GOOGLE_API_KEY:-}
       - TTS_ELEVENLABS_API_KEY=${TTS_ELEVENLABS_API_KEY:-}
       - TTS_AZURE_API_KEY=${TTS_AZURE_API_KEY:-}

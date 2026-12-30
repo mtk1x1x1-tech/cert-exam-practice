@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>翻譯引擎管理</title>
+    <style>
+        body { font-family: Arial, "Microsoft JhengHei", sans-serif; margin: 20px; background: #f8f9fa; color: #222; }
+        .container { max-width: 1100px; margin: 0 auto; }
+        .card { background: white; border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .form-group { margin-bottom: 12px; }
+        label { font-weight: 600; font-size: 0.92em; }
+        .form-control { width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 4px; box-sizing: border-box; margin-top: 4px; }
+        textarea.form-control { font-family: monospace; }
+        .btn { padding: 8px 14px; border: none; border-radius: 4px; cursor: pointer; margin: 4px 6px 4px 0; font-size: 0.92em; }
+        .btn-primary { background: #007bff; color: white; }
+        .btn-success { background: #28a745; color: white; }
+        .btn-danger { background: #dc3545; color: white; }
+        .btn-secondary { background: #6c757d; color: white; }
+        .btn-small { padding: 4px 10px; font-size: 0.85em; }
+        .engine-card { border: 1px solid #ddd; border-radius: 8px; padding: 15px; margin: 12px 0; background: #fff; }
+        .engine-card.disabled-engine { background: #fafafa; opacity: 0.85; }
+        .engine-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+        .engine-header h3 { margin: 0; font-size: 1.05em; }
+        .badge { padding: 3px 8px; border-radius: 4px; font-size: 0.78em; font-weight: bold; margin-left: 6px; }
+        .badge-enabled { background: #d4edda; color: #155724; }
+        .badge-disabled { background: #f8d7da; color: #721c24; }
+        .badge-type { background: #e2e8f0; color: #334155; }
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        @media (max-width: 700px) { .grid-2 { grid-template-columns: 1fr; } }
+        .hint { color: #64748b; font-size: 0.82em; margin-top: 4px; }
+        .status-box { margin-top: 12px; white-space: pre-line; }
+        .test-result { margin-top: 10px; padding: 10px; border-radius: 4px; font-size: 0.9em; white-space: pre-wrap; word-break: break-word; }
+        .test-ok { background: #d4edda; color: #155724; }
+        .test-err { background: #f8d7da; color: #721c24; }
+        .test-info { background: #d1ecf1; color: #0c5460; }
+        .type-fields { display: none; }
+        .type-fields.visible { display: block; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="admin-nav" style="background:#333; padding:12px 20px; margin-bottom:25px; border-radius:8px; display:flex; gap:20px; align-items:center; flex-wrap: wrap;">
+        <a href="/" style="color:white; text-decoration:none; font-weight:bold; margin-right:10px;">🏠 回首頁</a>
+        <a href="/admin/ai" style="color:white; text-decoration:none; font-size:14px;">🤖 AI 管理</a>
+        <a href="/admin/voice" style="color:white; text-decoration:none; font-size:14px;">🎤 語音管理</a>
+        <a href="/admin/translation" style="color:#fff; text-decoration:none; font-size:14px; padding:6px 12px; background:#007bff; border-radius:4px; font-weight:bold;">🌐 翻譯引擎</a>
+        <a href="/admin/exam_simulation" style="color:white; text-decoration:none; font-size:14px;">🎯 考試配置</a>
+        <a href="/admin/feedback" style="color:white; text-decoration:none; font-size:14px;">💬 回饋管理</a>
+        <a href="/admin/question_banks" style="color:white; text-decoration:none; font-size:14px;">🗂️ 證照與題庫</a>
+    </div>
+
+    <h1>🌐 翻譯引擎管理</h1>
+
+    <div class="card">
+        <p style="margin-top:0;">翻譯請求由後端 <code>POST /api/translate</code> 依下方順序逐一嘗試已啟用的引擎；某個引擎限流（429）時會暫時冷卻並自動改用下一個，全部失敗才回前端直接呼叫免費端點備援。</p>
+        <div class="grid-2">
+            <div class="form-group">
+                <label>Admin Token</label>
+                <input type="password" id="admin-token" class="form-control" placeholder="輸入管理員 Token">
+            </div>
+            <div class="form-group">
+                <label>逾時秒數（每個引擎）</label>
+                <input type="number" id="cfg-timeout" class="form-control" min="2" max="120" value="10">
+            </div>
+            <div class="form-group">
+                <label>快取上限（筆）</label>
+                <input type="number" id="cfg-cache-max" class="form-control" min="100" max="10000" value="2000">
+            </div>
+            <div class="form-group">
+                <label>限流冷卻秒數（429 後暫時跳過該引擎）</label>
+                <input type="number" id="cfg-cooldown" class="form-control" min="5" max="3600" value="60">
+            </div>
+        </div>
+        <label style="font-weight:600;">
+            <input type="checkbox" id="cfg-enabled" checked> 啟用後端翻譯代理
+        </label>
+        <div style="margin-top:12px;">
+            <button id="load-config" class="btn btn-secondary">📥 載入設定</button>
+            <button id="save-config" class="btn btn-primary">💾 儲存設定</button>
+        </div>
+        <div class="hint" style="margin-top:6px;">先輸入 Admin Token 並按「載入設定」，才能讀取及修改既有引擎設定。</div>
+        <div id="status-message" class="status-box"></div>
+    </div>
+
+    <div class="card">
+        <h2>🧪 測試區</h2>
+        <div class="form-group">
+            <label>測試文字</label>
+            <textarea id="test-text" class="form-control" rows="2">資訊安全是保護資訊的機密性、完整性和可用性。</textarea>
+        </div>
+        <div class="grid-2">
+            <div class="form-group">
+                <label>來源語言</label>
+                <select id="test-from" class="form-control">
+                    <option value="auto" selected>自動偵測</option>
+                    <option value="zh">中文</option>
+                    <option value="en">English</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>目標語言</label>
+                <select id="test-to" class="form-control">
+                    <option value="en" selected>English</option>
+                    <option value="zh-TW">繁體中文（台灣）</option>
+                    <option value="zh-CN">簡體中文</option>
+                    <option value="ja">日本語</option>
+                </select>
+            </div>
+        </div>
+        <p class="hint">在下方各引擎卡片點「測試此引擎」即可用目前輸入的（含未儲存的）設定直接測試。</p>
+    </div>
+
+    <div class="card">
+        <h2>⚙️ 翻譯引擎（依序嘗試）</h2>
+        <div id="engines-container"></div>
+        <div style="margin-top:14px; display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            <select id="new-engine-type" class="form-control" style="max-width:280px;">
+                <option value="bing">Microsoft Bing 翻譯</option>
+                <option value="tencent_hunyuan">騰訊混元 Hy 翻譯</option>
+                <option value="tencent_tmt">騰訊雲 TMT 翻譯</option>
+                <option value="llm">自訂 LLM（OpenAI 相容）</option>
+                <option value="google_free">Google 免費端點</option>
+                <option value="mymemory">MyMemory（免費）</option>
+            </select>
+            <button id="add-engine" class="btn btn-success">➕ 新增引擎</button>
+        </div>
+    </div>
+</div>
+
+<script>
+let translationConfig = null;
+let configLoaded = false;
+
+const ENGINE_DEFAULTS = {
+    mymemory: {
+        name: 'MyMemory（免費）', type: 'mymemory', enabled: true,
+        url: 'https://api.mymemory.translated.net/get', api_key: ''
+    },
+    google_free: {
+        name: 'Google 免費端點', type: 'google_free', enabled: true,
+        url: 'https://translate.googleapis.com/translate_a/single', api_key: ''
+    },
+    bing: {
+        name: 'Bing 翻譯', type: 'bing', enabled: true,
+        url: 'https://api.cognitive.microsofttranslator.com/translate', api_key: '', region: ''
+    },
+    tencent_hunyuan: {
+        name: '騰訊翻譯（混元／免 Key）', type: 'tencent_hunyuan', enabled: true,
+        url: 'https://hunyuan.tencentcloudapi.com', free_url: 'https://transmart.qq.com/api/imt',
+        secret_id: '', secret_key: '', region: 'ap-guangzhou', model: 'hunyuan-lite', prompt: ''
+    },
+    tencent_tmt: {
+        name: '騰訊雲 TMT 翻譯', type: 'tencent_tmt', enabled: false,
+        url: 'https://tmt.tencentcloudapi.com', free_url: 'https://transmart.qq.com/api/imt',
+        secret_id: '', secret_key: '', region: 'ap-guangzhou', project_id: 0
+    },
+    llm: {
+        name: '自訂 LLM 翻譯', type: 'llm', enabled: false,
+        url: 'http://localhost:1234/v1/chat/completions', api_key: '', model: '', prompt: ''
+    }
+};
+
+const TYPE_LABELS = {
+    mymemory: 'MyMemory',
+    google_free: 'Google 免費端點',
+    bing: 'Bing 翻譯',
+    tencent_tmt: '騰訊雲 TMT',
+    tencent_hunyuan: '騰訊混元 Hy',
+    llm: '自訂 LLM'
+};
+
+function esc(value) {
+    return String(value ?? '').replace(/[&<>"']/g, ch => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[ch]);
+}
+
+function showMessage(message, type) {
+    const el = document.getElementById('status-message');
+    const colors = {
+        success: { bg: '#d4edda', color: '#155724' },
+        error: { bg: '#f8d7da', color: '#721c24' },
+        info: { bg: '#d1ecf1', color: '#0c5460' }
+    };
+    const scheme = colors[type] || colors.info;
+    el.innerHTML = `<div style="padding:10px;border-radius:4px;background:${scheme.bg};color:${scheme.color};white-space:pre-line;">${esc(message)}</div>`;
+    if (type === 'success') setTimeout(() => { if (el.textContent === message) el.innerHTML = ''; }, 6000);
+}
+
+async function loadConfig() {
+    const token = document.getElementById('admin-token').value.trim();
+    if (!token) {
+        showMessage('請先輸入 Admin Token 再按「載入設定」', 'info');
+        return;
+    }
+    try {
+        const response = await fetch(`/translation_config?token=${encodeURIComponent(token)}`);
+        if (!response.ok) {
+            showMessage(`載入設定失敗 (HTTP ${response.status})，請確認 Admin Token 是否正確。`, 'error');
+            return;
+        }
+        const data = await response.json();
+        translationConfig = normalizeConfig(data);
+        configLoaded = true;
+        renderConfig();
+        showMessage('設定已載入。', 'success');
+    } catch (error) {
+        showMessage('載入設定失敗: ' + error.message, 'error');
+    }
+}
+
+function normalizeConfig(data) {
+    const base = {
+        enabled: true, timeout: 10, cache_max: 2000, rate_limit_cooldown: 60, engines: []
+    };
+    const cfg = Object.assign(base, data || {});
+    if (!Array.isArray(cfg.engines)) cfg.engines = [];
+    cfg.engines = cfg.engines.map((engine, index) => {
+        const defaults = ENGINE_DEFAULTS[engine.type] || {};
+        return Object.assign({}, defaults, engine, { id: engine.id || `engine_${index + 1}` });
+    });
+    return cfg;
+}
+
+function renderConfig() {
+    document.getElementById('cfg-timeout').value = translationConfig.timeout ?? 10;
+    document.getElementById('cfg-cache-max').value = translationConfig.cache_max ?? 2000;
+    document.getElementById('cfg-cooldown').value = translationConfig.rate_limit_cooldown ?? 60;
+    document.getElementById('cfg-enabled').checked = translationConfig.enabled !== false;
+    renderEngines();
+}
+
+function fieldVisibility(type) {
+    return {
+        url: true,
+        api_key: type === 'bing' || type === 'llm',
+        region: type === 'bing' || type === 'tencent_tmt' || type === 'tencent_hunyuan',
+        tencent_keys: type === 'tencent_tmt' || type === 'tencent_hunyuan',
+        model: type === 'llm' || type === 'tencent_hunyuan',
+        prompt: type === 'llm' || type === 'tencent_hunyuan',
+        project_id: type === 'tencent_tmt'
+    };
+}
+
+function renderEngines() {
+    const container = document.getElementById('engines-container');
+    container.innerHTML = '';
+    translationConfig.engines.forEach((engine, index) => {
+        container.appendChild(createEngineCard(engine, index));
+    });
+}
+
+function createEngineCard(engine, index) {
+    const card = document.createElement('div');
+    card.className = 'engine-card' + (engine.enabled ? '' : ' disabled-engine');
+    card.dataset.engineId = engine.id;
+    card.dataset.index = String(index);
+    const vis = fieldVisibility(engine.type);
+    const typeOptions = Object.entries(TYPE_LABELS).map(([value, label]) =>
+        `<option value="${value}" ${engine.type === value ? 'selected' : ''}>${esc(label)}</option>`
+    ).join('');
+
+    card.innerHTML = `
+        <div class="engine-header">
+            <h3>
+                <span class="order-num">${index + 1}.</span>
+                <span class="engine-title">${esc(engine.name || engine.id)}</span>
+                <span class="badge badge-${engine.enabled ? 'enabled' : 'disabled'} engine-status">${engine.enabled ? '啟用' : '停用'}</span>
+                <span class="badge badge-type">${esc(TYPE_LABELS[engine.type] || engine.type || '')}</span>
+            </h3>
+            <div>
+                <button class="btn btn-secondary btn-small move-up" ${index === 0 ? 'disabled' : ''}>⬆ 上移</button>
+                <button class="btn btn-secondary btn-small move-down" ${index === translationConfig.engines.length - 1 ? 'disabled' : ''}>⬇ 下移</button>
+                <button class="btn btn-danger btn-small delete-engine">🗑️ 刪除</button>
+            </div>
+        </div>
+
+        <div class="grid-2">
+            <div class="form-group">
+                <label><input type="checkbox" class="f-enabled" ${engine.enabled ? 'checked' : ''}> 啟用此引擎</label>
+                <div class="hint">引擎 ID：<code>${esc(engine.id)}</code></div>
+            </div>
+            <div class="form-group">
+                <label>名稱</label>
+                <input type="text" class="form-control f-name" value="${esc(engine.name || '')}">
+            </div>
+            <div class="form-group">
+                <label>引擎類型</label>
+                <select class="form-control f-type">${typeOptions}</select>
+            </div>
+            <div class="form-group">
+                <label>API URL</label>
+                <input type="text" class="form-control f-url" value="${esc(engine.url || '')}">
+            </div>
+        </div>
+
+        <div class="type-fields ${vis.api_key ? 'visible' : ''}" data-field="api_key">
+            <div class="form-group">
+                <label>API Key（可留空）</label>
+                <input type="password" class="form-control f-api-key" value="${esc(engine.api_key || '')}" placeholder="留空即可免 Key 使用">
+                <div class="hint">Bing：留空＝使用 Bing 免費網頁端點（免 Key）；填入＝Azure Translator 官方 API。LLM：OpenAI 相容服務的 Bearer Key（可留空）。</div>
+            </div>
+        </div>
+
+        <div class="type-fields ${vis.region ? 'visible' : ''}" data-field="region">
+            <div class="form-group">
+                <label>Region${engine.type === 'bing' ? '（僅 Bing 官方 API 需要，例如 eastasia；免 Key 可留空）' : '（騰訊雲官方 API 才需要，預設 ap-guangzhou）'}</label>
+                <input type="text" class="form-control f-region" value="${esc(engine.region || '')}">
+            </div>
+        </div>
+
+        <div class="type-fields ${vis.tencent_keys ? 'visible' : ''}" data-field="tencent_keys">
+            <div class="grid-2">
+                <div class="form-group">
+                    <label>SecretId</label>
+                    <input type="text" class="form-control f-secret-id" value="${esc(engine.secret_id || '')}" autocomplete="off">
+                </div>
+                <div class="form-group">
+                    <label>SecretKey</label>
+                    <input type="password" class="form-control f-secret-key" value="${esc(engine.secret_key || '')}" autocomplete="off">
+                </div>
+            </div>
+            <div class="hint">可全部留空：留空時使用騰訊 TranSmart 免費端點（免 Key）；填入 SecretId / SecretKey 則走騰訊雲官方 API（TC3-HMAC-SHA256）。</div>
+        </div>
+
+        <div class="type-fields ${vis.model ? 'visible' : ''}" data-field="model">
+            <div class="form-group">
+                <label>模型（Model）</label>
+                <input type="text" class="form-control f-model" value="${esc(engine.model || '')}" placeholder="${engine.type === 'tencent_hunyuan' ? 'hunyuan-lite' : '例如 gpt-4o-mini / qwen2.5'}">
+                <div class="hint">${engine.type === 'tencent_hunyuan' ? '騰訊混元模型名稱，例如 hunyuan-lite / hunyuan-turbo（僅填了 SecretId/SecretKey 走官方 API 時使用，免 Key 時忽略）。' : 'OpenAI 相容服務的模型名稱。'}</div>
+            </div>
+        </div>
+
+        <div class="type-fields ${vis.project_id ? 'visible' : ''}" data-field="project_id">
+            <div class="form-group">
+                <label>ProjectId</label>
+                <input type="number" class="form-control f-project-id" value="${esc(engine.project_id ?? 0)}">
+            </div>
+        </div>
+
+        <div class="type-fields ${vis.prompt ? 'visible' : ''}" data-field="prompt">
+            <div class="form-group">
+                <label>自訂 Prompt（可留空使用預設）</label>
+                <textarea class="form-control f-prompt" rows="3" placeholder="可用變數：{from}、{to}、{text}">${esc(engine.prompt || '')}</textarea>
+                <div class="hint">請務必包含 <code>{text}</code> 作為要翻譯的內容；只輸出譯文的指示可提高穩定度。</div>
+            </div>
+        </div>
+
+        <div>
+            <button class="btn btn-primary btn-small test-engine">🧪 測試此引擎</button>
+        </div>
+        <div class="test-result" style="display:none;"></div>
+    `;
+
+    bindEngineCardEvents(card, engine);
+    return card;
+}
+
+function bindEngineCardEvents(card, engine) {
+    const typeSelect = card.querySelector('.f-type');
+    const enabledCheck = card.querySelector('.f-enabled');
+    const nameInput = card.querySelector('.f-name');
+
+    const refreshFieldVisibility = () => {
+        const type = typeSelect.value;
+        const vis = fieldVisibility(type);
+        card.querySelectorAll('.type-fields').forEach(el => {
+            el.classList.toggle('visible', !!vis[el.dataset.field]);
+        });
+        card.querySelector('.badge-type').textContent = TYPE_LABELS[type] || type;
+    };
+
+    typeSelect.addEventListener('change', () => {
+        const defaults = ENGINE_DEFAULTS[typeSelect.value] || {};
+        const urlInput = card.querySelector('.f-url');
+        if (!urlInput.value || Object.values(ENGINE_DEFAULTS).some(d => d.url === urlInput.value)) {
+            urlInput.value = defaults.url || '';
+        }
+        const currentName = nameInput.value.trim();
+        if (!currentName || Object.values(ENGINE_DEFAULTS).some(d => d.name === currentName) || Object.values(TYPE_LABELS).includes(currentName)) {
+            nameInput.value = defaults.name || typeSelect.value;
+        }
+        refreshFieldVisibility();
+    });
+
+    enabledCheck.addEventListener('change', () => {
+        card.classList.toggle('disabled-engine', !enabledCheck.checked);
+        const badge = card.querySelector('.engine-status');
+        badge.textContent = enabledCheck.checked ? '啟用' : '停用';
+        badge.className = 'badge engine-status ' + (enabledCheck.checked ? 'badge-enabled' : 'badge-disabled');
+    });
+
+    nameInput.addEventListener('input', () => {
+        card.querySelector('.engine-title').textContent = nameInput.value || card.dataset.engineId;
+    });
+
+    card.querySelector('.move-up').addEventListener('click', () => moveEngine(card.dataset.engineId, -1));
+    card.querySelector('.move-down').addEventListener('click', () => moveEngine(card.dataset.engineId, 1));
+    card.querySelector('.delete-engine').addEventListener('click', () => {
+        if (!confirm(`確定要刪除引擎「${nameInput.value || card.dataset.engineId}」嗎？`)) return;
+        syncEnginesFromDOM();
+        translationConfig.engines = translationConfig.engines.filter(e => e.id !== card.dataset.engineId);
+        renderEngines();
+    });
+    card.querySelector('.test-engine').addEventListener('click', () => testEngine(card));
+}
+
+function readEngineCard(card) {
+    const val = (selector) => {
+        const el = card.querySelector(selector);
+        return el ? el.value : '';
+    };
+    const type = val('.f-type');
+    const engine = {
+        id: card.dataset.engineId,
+        enabled: card.querySelector('.f-enabled').checked,
+        name: val('.f-name'),
+        type,
+        url: val('.f-url').trim(),
+    };
+    const apiKey = val('.f-api-key');
+    if (apiKey || type === 'bing' || type === 'llm') engine.api_key = apiKey;
+    const region = val('.f-region');
+    if (region || type === 'bing' || type.startsWith('tencent_')) engine.region = region;
+    if (type.startsWith('tencent_')) {
+        engine.secret_id = val('.f-secret-id');
+        engine.secret_key = val('.f-secret-key');
+        engine.free_url = 'https://transmart.qq.com/api/imt';
+    }
+    if (type === 'llm' || type === 'tencent_hunyuan') {
+        engine.model = val('.f-model');
+        engine.prompt = val('.f-prompt');
+    }
+    if (type === 'tencent_tmt') {
+        const pid = parseInt(val('.f-project-id'), 10);
+        engine.project_id = Number.isFinite(pid) ? pid : 0;
+    }
+    return engine;
+}
+
+function syncEnginesFromDOM() {
+    const cards = [...document.querySelectorAll('#engines-container .engine-card')];
+    translationConfig.engines = cards.map(readEngineCard);
+}
+
+function moveEngine(engineId, delta) {
+    syncEnginesFromDOM();
+    const list = translationConfig.engines;
+    const index = list.findIndex(e => e.id === engineId);
+    const target = index + delta;
+    if (index < 0 || target < 0 || target >= list.length) return;
+    [list[index], list[target]] = [list[target], list[index]];
+    renderEngines();
+}
+
+async function testEngine(card) {
+    const token = document.getElementById('admin-token').value.trim();
+    if (!token) {
+        showMessage('請先輸入 Admin Token 才能測試引擎', 'error');
+        return;
+    }
+    const resultEl = card.querySelector('.test-result');
+    const engine = readEngineCard(card);
+    const text = document.getElementById('test-text').value.trim();
+    if (!text) {
+        alert('請輸入測試文字');
+        return;
+    }
+    resultEl.style.display = 'block';
+    resultEl.className = 'test-result test-info';
+    resultEl.textContent = '⏳ 測試中...';
+
+    try {
+        const timeoutVal = parseInt(document.getElementById('cfg-timeout').value, 10);
+        const response = await fetch(`/api/translate/test?token=${encodeURIComponent(token)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                engine_id: engine.id,
+                engine,
+                text,
+                from: document.getElementById('test-from').value,
+                to: document.getElementById('test-to').value,
+                timeout: Number.isFinite(timeoutVal) ? timeoutVal : 10
+            })
+        });
+        const data = await response.json();
+        if (response.ok) {
+            resultEl.className = 'test-result test-ok';
+            resultEl.textContent = `✅ ${data.engine_name || data.engine}（${data.elapsed_ms} ms）\n${data.translated}`;
+        } else {
+            resultEl.className = 'test-result test-err';
+            resultEl.textContent = `❌ 測試失敗：${data.error || response.status}`;
+        }
+    } catch (error) {
+        resultEl.className = 'test-result test-err';
+        resultEl.textContent = `❌ 測試失敗：${error.message}`;
+    }
+}
+
+function addEngine() {
+    syncEnginesFromDOM();
+    const type = document.getElementById('new-engine-type').value;
+    const defaults = ENGINE_DEFAULTS[type] || {};
+    let id = type;
+    let suffix = 2;
+    const usedIds = new Set(translationConfig.engines.map(e => e.id));
+    while (usedIds.has(id)) id = `${type}_${suffix++}`;
+    translationConfig.engines.push(Object.assign({}, defaults, { id, type, enabled: false }));
+    renderEngines();
+}
+
+async function saveConfig() {
+    const token = document.getElementById('admin-token').value.trim();
+    if (!token) {
+        showMessage('請輸入 Admin Token', 'error');
+        return;
+    }
+    if (!configLoaded || !translationConfig) {
+        showMessage('請先按「載入設定」載入現有設定，再儲存（避免覆蓋已存在的金鑰）。', 'error');
+        return;
+    }
+    syncEnginesFromDOM();
+    translationConfig.enabled = document.getElementById('cfg-enabled').checked;
+    translationConfig.timeout = parseInt(document.getElementById('cfg-timeout').value, 10) || 10;
+    translationConfig.cache_max = parseInt(document.getElementById('cfg-cache-max').value, 10) || 2000;
+    translationConfig.rate_limit_cooldown = parseInt(document.getElementById('cfg-cooldown').value, 10) || 60;
+
+    try {
+        const response = await fetch(`/translation_config?token=${encodeURIComponent(token)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(translationConfig)
+        });
+        if (response.ok) {
+            showMessage('設定已儲存！後端翻譯代理會立即套用新設定。', 'success');
+            renderEngines();
+        } else {
+            showMessage(`儲存失敗 (HTTP ${response.status})，請確認 Admin Token 是否正確。`, 'error');
+        }
+    } catch (error) {
+        showMessage('儲存失敗: ' + error.message, 'error');
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('load-config').addEventListener('click', loadConfig);
+    document.getElementById('save-config').addEventListener('click', saveConfig);
+    document.getElementById('add-engine').addEventListener('click', addEngine);
+    document.getElementById('admin-token').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') loadConfig();
+    });
+    showMessage('請輸入 Admin Token 並按「載入設定」。', 'info');
+});
+</script>
+</body>
+</html>

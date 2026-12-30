@@ -1553,7 +1553,7 @@ body.dark .multi-matching-item:hover {
             <input id="onlyWrong" type="checkbox" style="margin: 0 2px 0 0; transform: scale(1.2); width: 16px; height: 16px;"> 🔍 只練習錯題
         </label>
         <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
-            <input id="autoTranslateEnabled" type="checkbox"> 自動翻譯（Google）
+            <input id="autoTranslateEnabled" type="checkbox"> 自動翻譯
         </label>
         <select id="autoTranslateLanguage" aria-label="翻譯語言" disabled>
             <option value="zh-CN" selected>簡體中文</option>
@@ -2575,12 +2575,33 @@ async function translateOptionsOnly(question) {
     }
 }
 
+const translationCooldowns = new Map();
+
+function translationRateLimit(origin, retryAfter) {
+    const seconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : null;
+    const now = Date.now();
+    const retryAt = seconds === null ? Date.parse(retryAfter) : now + seconds * 1000;
+    const until = Number.isFinite(retryAt) && retryAt > now ? retryAt : now + 60000;
+    translationCooldowns.set(origin, Math.max(translationCooldowns.get(origin) || 0, until));
+    return Object.assign(new Error('翻譯服務暫時限流'), { status: 429 });
+}
+
 // 具備真正逾時機制的 fetch（瀏覽器的 fetch 不支援 { timeout } 選項）
 async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
+    const origin = new URL(url, window.location.href).origin;
+    // 僅對第三方翻譯端點套用冷卻；自家後端 /api/translate 交給後端統一處理重試與冷卻
+    const isSameOrigin = origin === window.location.origin;
+    if (!isSameOrigin && translationCooldowns.get(origin) > Date.now()) {
+        throw Object.assign(new Error('翻譯服務暫時限流'), { status: 429 });
+    }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-        return await fetch(url, { ...options, signal: controller.signal });
+        const response = await fetch(url, { ...options, signal: controller.signal });
+        if (response.status === 429 && !isSameOrigin) {
+            throw translationRateLimit(origin, response.headers.get('Retry-After'));
+        }
+        return response;
     } finally {
         clearTimeout(timer);
     }
@@ -2593,6 +2614,7 @@ async function translateWithRetry(fn, retries = 2, baseDelay = 700) {
         try {
             return await fn();
         } catch (error) {
+            if (error.status === 429) throw error;
             lastError = error;
             if (attempt < retries) {
                 const delay = baseDelay * Math.pow(2, attempt);
@@ -2611,11 +2633,14 @@ async function translateViaMyMemory(text, from, to) {
         throw new Error('翻譯服務響應錯誤');
     }
     const result = await response.json();
-    if (result.responseStatus === 200 && result.responseData && result.responseData.translatedText) {
-        const translated = result.responseData.translatedText;
+    if (Number(result.responseStatus) === 429) {
+        throw translationRateLimit(new URL(url).origin, null);
+    }
+    const translated = result.responseData?.translatedText;
+    if (Number(result.responseStatus) === 200 && typeof translated === 'string' && translated.trim()) {
         // MyMemory 超出額度時仍回傳 200，但內文帶有警告字樣
         if (/MYMEMORY WARNING/i.test(translated)) {
-            throw new Error('翻譯額度已用盡');
+            throw translationRateLimit(new URL(url).origin, null);
         }
         return translated;
     }
@@ -2638,7 +2663,8 @@ async function translateViaGoogle(text, from, to) {
     }
     const data = await response.json();
     if (Array.isArray(data) && Array.isArray(data[0])) {
-        return data[0].map(seg => seg[0]).join('');
+        const translated = data[0].map(seg => Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : '').join('');
+        if (translated.trim()) return translated;
     }
     throw new Error('Google 翻譯結果解析失敗');
 }
@@ -2677,12 +2703,41 @@ function setCachedTranslation(text, from, to, translated) {
     }
 }
 
+// 後端翻譯代理：由後端依 translation_config.json 的引擎順序嘗試（MyMemory/Google/Bing/騰訊 Hy/LLM…）
+async function translateViaBackend(text, from, to, timeoutMs = 20000) {
+    const response = await fetchWithTimeout('/api/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, from, to })
+    }, timeoutMs);
+    let data = null;
+    try { data = await response.json(); } catch (e) { data = null; }
+    if (!response.ok) {
+        const error = new Error((data && data.error) || `後端翻譯服務錯誤 (${response.status})`);
+        error.status = response.status;
+        throw error;
+    }
+    if (!data || typeof data.translated !== 'string' || !data.translated.trim()) {
+        throw new Error('後端翻譯結果為空');
+    }
+    return data;
+}
+
 async function translateText(text, from, to) {
     // 優先使用快取
     const cached = getCachedTranslation(text, from, to);
     if (cached) return cached;
-    
-    // 先嘗試 MyMemory，失敗時自動退回 Google 備援，兩者皆具備重試
+
+    // 1) 後端翻譯代理（多引擎輪替 + 快取 + 限流冷卻）
+    try {
+        const result = await translateViaBackend(text, from, to);
+        setCachedTranslation(text, from, to, result.translated);
+        return result.translated;
+    } catch (backendError) {
+        console.warn('後端翻譯失敗，改用瀏覽器直接呼叫備援:', backendError);
+    }
+
+    // 2) 前端直接呼叫備援：MyMemory → Google（後端整個不可用時仍可翻譯）
     try {
         const result = await translateWithRetry(() => translateViaMyMemory(text, from, to), 2, 600);
         setCachedTranslation(text, from, to, result);
@@ -2707,30 +2762,93 @@ const autoTranslateDisplay = $('autoTranslateDisplay');
 const autoTranslationStatus = $('autoTranslationStatus');
 const autoTranslationSelector = '[data-auto-translate]';
 const autoTranslationParts = new WeakMap();
-const pendingGoogleTranslations = new Map();
+const pendingAutoTranslations = new Map();
 let autoTranslationQueue = [];
 let activeAutoTranslations = 0;
 let autoTranslationGeneration = 0;
 
-function getAutoGoogleTranslation(text, language) {
-    const cached = getCachedTranslation(text, 'google:auto', language);
-    if (cached) return Promise.resolve(cached);
-    const key = `${language}|${text}`;
-    if (!pendingGoogleTranslations.has(key)) {
-        const request = (async () => {
-            const parts = [];
-            for (const chunk of text.match(/.{1,700}(?:\s|$)|.{1,700}/gsu)) {
-                const result = await translateViaGoogle(chunk, 'auto', language);
-                if (!result.trim()) throw new Error('Google 未傳回譯文');
-                parts.push(result);
+function splitMyMemoryText(text) {
+    // MyMemory 每次最多 500 UTF-8 bytes，保留完整 Unicode 字元。
+    const encoder = new TextEncoder();
+    const chunks = [];
+    let chunk = '';
+    let size = 0;
+    let wordBreak = 0;
+    for (const character of text) {
+        const bytes = encoder.encode(character).length;
+        if (size + bytes > 500) {
+            const end = wordBreak || chunk.length;
+            chunks.push(chunk.slice(0, end));
+            chunk = chunk.slice(end);
+            size = encoder.encode(chunk).length;
+            if (size + bytes > 500) {
+                chunks.push(chunk);
+                chunk = '';
+                size = 0;
             }
-            const result = parts.join(' ');
-            setCachedTranslation(text, 'google:auto', language, result);
-            return result;
-        })().finally(() => pendingGoogleTranslations.delete(key));
-        pendingGoogleTranslations.set(key, request);
+            wordBreak = 0;
+        }
+        chunk += character;
+        size += bytes;
+        if (/\s/u.test(character)) wordBreak = chunk.length;
     }
-    return pendingGoogleTranslations.get(key);
+    if (chunk) chunks.push(chunk);
+    return chunks;
+}
+
+function getAutoTranslation(text, language) {
+    const key = `${language}|${text}`;
+    if (!pendingAutoTranslations.has(key)) {
+        const request = (async () => {
+            const backendCache = getCachedTranslation(text, 'backend:auto', language);
+            if (backendCache) return { text: backendCache, provider: '後端翻譯' };
+            const googleCache = getCachedTranslation(text, 'google:auto', language);
+            if (googleCache) return { text: googleCache, provider: 'Google' };
+            const fallbackCache = getCachedTranslation(text, 'mymemory:auto', language);
+            if (fallbackCache) return { text: fallbackCache, provider: 'MyMemory' };
+
+            // 1) 後端翻譯代理（多引擎輪替，長文由後端自動切塊）
+            try {
+                const result = await translateViaBackend(text, 'auto', language, 30000);
+                setCachedTranslation(text, 'backend:auto', language, result.translated);
+                return {
+                    text: result.translated,
+                    provider: result.engine_name || result.engine || '後端翻譯',
+                    engine: result.engine || ''
+                };
+            } catch (backendError) {
+                console.warn('後端自動翻譯失敗，改用瀏覽器直接呼叫備援:', backendError);
+            }
+
+            // 2) 前端直接呼叫備援：Google → MyMemory
+            try {
+                const parts = [];
+                for (const chunk of text.match(/.{1,700}(?:\s|$)|.{1,700}/gsu)) {
+                    parts.push(await translateViaGoogle(chunk, 'auto', language));
+                }
+                const translated = parts.join(' ');
+                setCachedTranslation(text, 'google:auto', language, translated);
+                return { text: translated, provider: 'Google' };
+            } catch (googleError) {
+                try {
+                    const source = /\p{Script=Han}/u.test(text)
+                        ? (language === 'zh-TW' ? 'zh-CN' : 'zh-TW') : 'en';
+                    const parts = [];
+                    for (const chunk of splitMyMemoryText(text)) {
+                        if (chunk.trim()) parts.push(await translateViaMyMemory(chunk.trim(), source, language));
+                    }
+                    const translated = parts.join(' ');
+                    setCachedTranslation(text, 'mymemory:auto', language, translated);
+                    return { text: translated, provider: 'MyMemory' };
+                } catch (fallbackError) {
+                    if (googleError.status === 429) throw googleError;
+                    throw fallbackError;
+                }
+            }
+        })().finally(() => pendingAutoTranslations.delete(key));
+        pendingAutoTranslations.set(key, request);
+    }
+    return pendingAutoTranslations.get(key);
 }
 
 function autoTranslationIsEnabled() {
@@ -2753,9 +2871,9 @@ async function translateQuizElement(element, language, generation) {
     const text = parts.original.innerText.trim();
     if (!/\p{L}/u.test(text)) return;
     try {
-        const translated = await getAutoGoogleTranslation(text, language);
+        const result = await getAutoTranslation(text, language);
         if (generation !== autoTranslationGeneration || !quiz.contains(element)) return;
-        parts.copy.textContent = translated;
+        parts.copy.textContent = result.text;
         parts.copy.lang = language;
         for (const image of parts.original.querySelectorAll('img')) {
             const copy = image.cloneNode();
@@ -2765,15 +2883,20 @@ async function translateQuizElement(element, language, generation) {
         }
         parts.language = language;
         element.classList.add('auto-translated');
+        if (result.provider) {
+            autoTranslationStatus.textContent = `翻譯引擎：${result.provider}`;
+        }
     } catch (error) {
         if (generation === autoTranslationGeneration && quiz.contains(element)) {
-            autoTranslationStatus.textContent = '部分內容翻譯失敗，已保留原文。可取消勾選後再重試。';
+            autoTranslationStatus.textContent = error.status === 429
+                ? '翻譯服務暫時限流，未翻譯部分保留原文。請稍後再勾選重試。'
+                : '部分內容翻譯失敗，已保留原文。可取消勾選後再重試。';
         }
     }
 }
 
 function runAutoTranslationQueue() {
-    while (activeAutoTranslations < 4 && autoTranslationQueue.length) {
+    while (activeAutoTranslations < 2 && autoTranslationQueue.length) {
         const element = autoTranslationQueue.shift();
         if (!quiz.contains(element)) continue;
         activeAutoTranslations++;
@@ -4388,8 +4511,9 @@ function getRatiosParam() {
   const ratios = [];
   ratioInputs.forEach((input, index) => {
     const value = parseFloat(input.value);
+    const domain = input.dataset.domain || (index + 1);
     if (value > 0) {
-      ratios.push(`${index + 1}:${value}`);
+      ratios.push(`${domain}:${value}`);
     }
   });
   return ratios.length > 0 ? ratios.join(',') : '';
@@ -4625,7 +4749,7 @@ let CERT_DATA = {}; // 存儲認證 => 領域數
 fetch('/certs').then(r=>r.json()).then(l=>{
   l.forEach(item=>{
     CERT_DATA[item.id] = item.count;
-    cert.add(new Option(item.id.toUpperCase(),item.id));
+    cert.add(new Option(item.name || item.id.toUpperCase(),item.id));
   });
   cert.dispatchEvent(new Event('change'));
 });
@@ -4645,10 +4769,18 @@ cert.onchange=()=>{
     chk.name = 'dom';
     chk.value = i;
     chk.onchange = updateRatioInputs; // 綁定事件
+    // 當只有一個領域時，預設勾選
+    if (domainCount === 1) {
+        chk.checked = true;
+    }
     lb.appendChild(chk);
     lb.append(` 領域 ${i}`);
     lb.style.marginRight='8px';
     domains.appendChild(lb);
+  }
+  // 如果只有一個領域，觸發 updateRatioInputs 以更新 UI（隱藏比例設定）
+  if (domainCount === 1) {
+      updateRatioInputs();
   }
 };
 bank.onchange=resetView;
@@ -4935,7 +5067,8 @@ document.addEventListener('DOMContentLoaded', function() {
         // 練習模式：使用用戶設定
         // selectedDomains 已在上面設定
         countValue = count.value || 10;
-        ratiosParam = getRatiosParam();
+        const practiceRatios = getRatiosParam();
+        ratiosParam = practiceRatios ? `&ratios=${practiceRatios}` : '';
         wrongOnlyParam = onlyWrong && onlyWrong.checked ? '&wrong_only=1' : '';
         
         console.log('練習模式參數:', {

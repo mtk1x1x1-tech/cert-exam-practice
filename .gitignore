@@ -1,50 +1,46 @@
-# 題庫與資料（版權/隱私/體積）
-question_banks/
-*.db
-*.db-journal
+# === 題庫與使用者資料（永不入库） ===
+question_banks/*.json
+question_banks/*.stats.json
+usage.db
+usage.db-wal
+usage.db-shm
+question_usage.db
+questions.db
 usage_history.json
-*.pkl
-all_pages.txt
-answers_raw.txt
-questions_raw.txt
-answer_key.json
-quick_answer_key.txt
-page_*.txt
-ch*_*.txt
-ceh*.txt
-ceh*.md
-CEH*.md
-CEHP*.md
-cissp*.json
-cissp*.zip
-cissp*.txt
-
-# 設定檔含敏感資訊（請複製 .env.example 為 .env 並填入實際值）
-unified_voice_config.json
-ai_config.json
-
-# 備份與中間產物
 backups/
-extracted_images/
-extracted_questions/
+data/
+*.pkl
+persist/
+
+# === 密鑰 ===
+.env
+unified_voice_config.json.local
+
+# === Python ===
 __pycache__/
 *.pyc
 *.pyo
 
-# IDE/OS
-.vscode/
-.idea/
-.DS_Store
-Thumbs.db
-
-# 環境變數
-.env
-.env.local
-
-# 測試/除錯輸出
+# === 日誌與暫存 ===
+*.log
+flask_error.txt
+flask_output.txt
+startup*.txt
 test_response.html
-debug_*.py
-*_err.log
-startup*.log
+
+# === 題庫來源彙整檔（非應用程式） ===
+CEH*.md
+CEHP*
+*_answers*.txt
+answer_key.json
+answers_raw.txt
+quick_answer_key.txt
+ch1_*.txt
+page_*.txt
+all_pages.txt
+pdf_analysis.txt
+questions_raw.txt
+*_text.txt
+cissp-two-banks-app.zip
+cissp_practice_exams_5th.json
 import_test*.log
-ROLLBACK_GUIDE_*.md

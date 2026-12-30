@@ -1,0 +1,74 @@
+{
+  "ai_services": {
+    "chatgpt": {
+      "description": "OpenAI的ChatGPT，支援多種模型",
+      "enabled": true,
+      "name": "ChatGPT",
+      "type": "web",
+      "url_template": "https://chat.openai.com/?q={prompt}"
+    },
+    "claude": {
+      "description": "Anthropic的Claude AI助手",
+      "enabled": false,
+      "name": "Claude",
+      "type": "web",
+      "url_template": "https://claude.ai/new?q={prompt}"
+    },
+    "grok": {
+      "description": "X平台的AI助手",
+      "enabled": true,
+      "name": "Grok",
+      "type": "web",
+      "url_template": "https://grok.com/?q={prompt}"
+    },
+    "local_server": {
+      "api_endpoint": "http://192.168.10.135:1234/v1/chat/completions",
+      "api_key": "",
+      "description": "連接到本地部署的AI服務器（如LM Studio、Ollama、LocalAI等）",
+      "enabled": true,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "name": "LM Studio",
+      "request_format": {
+        "max_tokens": 1000,
+        "messages": [
+          {
+            "content": "{prompt}",
+            "role": "user"
+          }
+        ],
+        "model": "local-model",
+        "stream": false,
+        "temperature": 0.7
+      },
+      "type": "api"
+    },
+    "mistral": {
+      "description": "https://chat.mistral.ai/chat",
+      "enabled": true,
+      "name": "mistral",
+      "type": "web",
+      "url_template": "https://chat.mistral.ai/chat?q={prompt}"
+    },
+    "perplexity": {
+      "description": "強大的AI搜索引擎，提供準確的答案和引用來源",
+      "enabled": true,
+      "name": "Perplexity AI",
+      "type": "web",
+      "url_template": "https://www.perplexity.ai/search?q={prompt}"
+    }
+  },
+  "default_prompt": "請用繁體中文，以初學者的角度，透過{organization} {cert} 官方教材的內容，詳細解釋這道題目，並說明正確答案為何，以及其他選項為何錯誤。",
+  "display_settings": {
+    "button_position": "top_right",
+    "show_service_selector": true,
+    "default_service": "grok",
+    "popup_window": {
+      "width": 800,
+      "height": 700,
+      "features": "scrollbars=yes,resizable=yes"
+    }
+  },
+  "explanation_prompt": "你是 {organization} {cert} 官方教材專家，擁有聯網搜尋能力。\n\n題目：{question}\n選項：{options}\n題庫提供的答案：{answer}\n領域：{domain}\n\n【任務】\n1. 驗證題庫答案是否正確（利用聯網搜尋確認）\n2. 用繁體中文，以初學者的角度，詳細解釋這道題目：\n   - 若題庫答案正確 → 開頭標示 ✅ 題庫答案正確\n   - 若題庫答案錯誤 → 開頭標示 ⚠️ 題庫答案可能錯誤，建議答案為 XX，並說明理由\n   - 說明為什麼正確答案是對的\n   - 逐一解釋其他選項為何錯誤\n   - 提供記憶技巧、口訣或類比幫助記憶\n   - 如有相關的考試重點或常見變體出法也補充\n3. 不要輸出 JSON，用自然段落即可"
+}
